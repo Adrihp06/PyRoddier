@@ -39,7 +39,7 @@ def exercise(process, output):
         dialog = app.window(class_name='#32770', visible_only=True)
         dialog.wait('visible enabled', timeout=30)
         time.sleep(1.5)
-        for attempt in range(3):
+        for _ in range(4):
             edits = dialog.descendants(class_name='Edit')
             fields = [(e.control_id(), e.window_text(), e.rectangle().top) for e in edits]
             print('Fields:', fields, flush=True)
@@ -66,8 +66,11 @@ def exercise(process, output):
         control('Editar modos').wait('enabled', timeout=45)
         print('Results:', [c.window_text()[:55] for c in window.descendants(control_type='Text')][:35])
         click('Editar modos')
-        mode = control('Esférica secundaria', 'CheckBox')
-        mode.wait('enabled', timeout=20)
+        control('Volver al frente de onda').wait('enabled', timeout=15)
+        boxes = window.descendants(control_type='CheckBox')
+        print('Checkboxes:', [(b.element_info.automation_id, b.window_text()) for b in boxes])
+        mode = next(b for b in boxes if b.element_info.automation_id == 'coefficient-21'
+                    or 'Esférica secundaria' in b.window_text())
         assert mode.get_toggle_state()
         mode.toggle()
         time.sleep(2)
