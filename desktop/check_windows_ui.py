@@ -8,6 +8,7 @@ import time
 
 from pywinauto import Application, Desktop
 
+
 def wait_for(read, seconds=45):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -37,19 +38,27 @@ def exercise(process, output):
         click(name)
         dialog = app.window(class_name='#32770', visible_only=True)
         dialog.wait('visible enabled', timeout=30)
-        field = dialog.child_window(class_name='Edit', control_id=1148)
-        if not field.exists(timeout=1):
-            field = dialog.child_window(class_name='Edit', found_index=0)
-        field.set_edit_text(str(path))
-        dialog.child_window(class_name='Button', control_id=1).click()
-        dialog.wait_not('visible', timeout=15)
+        time.sleep(1.5)
+        for attempt in range(3):
+            edits = dialog.descendants(class_name='Edit')
+            fields = [(e.control_id(), e.window_text(), e.rectangle().top) for e in edits]
+            print('Fields:', fields, flush=True)
+            # The name field is below the file list, unlike the address/search boxes.
+            field = max((e for e in edits if e.is_visible()), key=lambda e: e.rectangle().top)
+            field.set_edit_text(str(path))
+            time.sleep(.6)
+            print('Selection:', field.window_text(), flush=True)
+            dialog.child_window(class_name='Button', control_id=1).click()
+            time.sleep(1)
+            if not dialog.exists(timeout=.5):
+                return
+        raise RuntimeError(f'Picker still open for {name}')
 
     images = Path(__file__).resolve().parents[1] / 'images'
     try:
         time.sleep(3)
         print('Title:', main.window_text(), flush=True)
-        print('Controls:', [(c.element_info.control_type, c.window_text()[:70])
-                            for c in window.descendants()][:65], flush=True)
+        window.descendants()  # Activate accessibility in WebView2.
         choose('Abrir intrafocal', images / 'Intrafocal-0033R.fit')
         time.sleep(3)
         choose('Abrir extrafocal', images / 'Extrafocal-0017R.fit')
@@ -66,7 +75,7 @@ def exercise(process, output):
         control('Editar modos').wait('enabled', timeout=15)
         choose('Exportar resultados', output)
     finally:
-        print('Windows:', [(w.class_name(), w.window_text()) for w in app.windows()])
+        print('Windows:', [w.window_text() for w in app.windows() if w.is_visible()])
     report = wait_for(lambda: next(output.glob('*/resultados.json'), None))
     wait_for(lambda: (report.parent / 'zernike.csv').exists())
     data = json.loads(report.read_text(encoding='utf-8'))
@@ -80,7 +89,7 @@ def exercise(process, output):
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     with tempfile.TemporaryDirectory() as tmp:
-        with subprocess.Popen([Path(sys.argv[1]).resolve()], cwd=tmp) as process:
+        with subprocess.Popen([Path(sys.argv[1]).resolve()]) as process:
             try:
                 exercise(process, Path(tmp))
             finally:
