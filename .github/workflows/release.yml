@@ -40,12 +40,13 @@ jobs:
       - working-directory: desktop
         run: |
           npm ci
-          npm run tauri build -- --config src-tauri/tauri.bundle.conf.json --bundles ${{ matrix.bundle }}
+          npm run tauri build -- --features custom-protocol --config src-tauri/tauri.bundle.conf.json --bundles ${{ matrix.bundle }}
       - name: Install and open Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y ./desktop/src-tauri/target/release/bundle/deb/*.deb
           python desktop/check_engine.py "$(dirname "$(dpkg -L py-roddier | grep '/engine/pyroddier-engine$')")"
+          python desktop/check_launcher.py "$(command -v pyroddier)"
           xvfb-run -a bash -ec 'pyroddier & app=$!; sleep 6; kill -0 "$app"; kill "$app"'
       - name: Install and open Windows
         if: runner.os == 'Windows'
@@ -57,6 +58,8 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'Installation failed' }
           python desktop/check_engine.py "$dir\engine"
           if ($LASTEXITCODE -ne 0) { throw 'Engine failed' }
+          python desktop/check_launcher.py "$dir\pyroddier.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher targets development environment' }
           $app = Start-Process "$dir\pyroddier.exe" -PassThru
           Start-Sleep 6
           if ($app.HasExited -or !$app.MainWindowHandle) { throw 'Window not found' }
@@ -68,6 +71,7 @@ jobs:
           ditto "$RUNNER_TEMP/volume/PyRoddier.app" "$RUNNER_TEMP/PyRoddier.app"
           hdiutil detach "$RUNNER_TEMP/volume"
           python3 desktop/check_engine.py "$RUNNER_TEMP/PyRoddier.app/Contents/Resources/engine"
+          python3 desktop/check_launcher.py "$RUNNER_TEMP/PyRoddier.app/Contents/MacOS/pyroddier"
           "$RUNNER_TEMP/PyRoddier.app/Contents/MacOS/pyroddier" & app=$!
           sleep 6
           kill -0 "$app"
