@@ -102,11 +102,6 @@ async fn process(app: tauri::AppHandle, op: String, params: Value) -> Result<Val
                 .file()
                 .add_filter("OPD", &["opd"])
                 .blocking_pick_file(),
-            "compare" => app
-                .dialog()
-                .file()
-                .add_filter("WinRoddier", &["txt"])
-                .blocking_pick_file(),
             "export" => app
                 .dialog()
                 .file()
@@ -115,12 +110,7 @@ async fn process(app: tauri::AppHandle, op: String, params: Value) -> Result<Val
             "analyze" | "render" | "reset" | "info" => None,
             _ => return Err("Operación no admitida".to_string()),
         };
-        if file.is_none()
-            && matches!(
-                op.as_str(),
-                "intra" | "extra" | "opd" | "compare" | "export"
-            )
-        {
+        if file.is_none() && matches!(op.as_str(), "intra" | "extra" | "opd" | "export") {
             return Ok(Value::Null);
         }
         let path = file

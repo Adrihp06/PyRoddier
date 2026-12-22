@@ -1,4 +1,4 @@
-# PyRoddier 2.0
+# PyRoddier 2.0.1
 
 **Análisis del frente de onda de un telescopio a partir de dos imágenes FITS.** PyRoddier aplica el test de Roddier a una toma intrafocal y otra extrafocal. Permite examinar el mapa de diferencia de camino óptico (OPD), los 22 coeficientes de Zernike, el interferograma y la función de dispersión puntual (PSF).
 
@@ -10,23 +10,23 @@
 
 El cálculo se realiza en tu equipo. Los instaladores incluyen el motor científico: **no necesitas instalar Python, Wine ni WinRoddier**.
 
-| Sistema | Instalador de la versión 2.0.0 | Primer paso |
+| Sistema | Instalador de la versión 2.0.1 | Primer paso |
 |---|---|---|
-| Windows x64 | [Descargar .exe](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/PyRoddier_2.0.0_x64-setup.exe) | Ejecuta el instalador y abre PyRoddier desde Inicio. |
-| Linux x86-64 · Debian 13 / Ubuntu 24.04 | [Descargar .deb](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/PyRoddier_2.0.0_amd64.deb) | En la carpeta de descarga: `sudo apt install ./PyRoddier_2.0.0_amd64.deb`. |
-| macOS · Apple Silicon | [Descargar .dmg](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/PyRoddier_2.0.0_aarch64.dmg) | Abre la imagen de disco y arrastra PyRoddier a Aplicaciones. |
+| Windows x64 | [Descargar .exe](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.1/PyRoddier_2.0.1_x64-setup.exe) | Ejecuta el instalador y abre PyRoddier desde Inicio. |
+| Linux x86-64 · Debian 13 / Ubuntu 24.04 | [Descargar .deb](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.1/PyRoddier_2.0.1_amd64.deb) | En la carpeta de descarga: `sudo apt install ./PyRoddier_2.0.1_amd64.deb`. |
+| macOS · Apple Silicon | [Descargar .dmg](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.1/PyRoddier_2.0.1_aarch64.dmg) | Abre la imagen de disco y arrastra PyRoddier a Aplicaciones. |
 
-[Todos los archivos de la versión](https://github.com/Adrihp06/PyRoddier/releases/tag/v2.0.0) · [Sumas SHA-256](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/SHA256SUMS.txt) · [Requisitos y compilación](desktop/README.md)
+[Todos los archivos de la versión](https://github.com/Adrihp06/PyRoddier/releases/tag/v2.0.1) · [Sumas SHA-256](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.1/SHA256SUMS.txt) · [Requisitos y compilación](desktop/README.md)
 
 Los instaladores no tienen firma comercial ni notarización de Apple. Windows o macOS pueden mostrar un aviso o bloquear la apertura. Los archivos «Source code» de GitHub son para desarrollo, no instaladores.
 
 ## Primera medición con datos del T150
 
-1. Descarga los FITS originales [Intrafocal-0033R.fit](https://raw.githubusercontent.com/Adrihp06/PyRoddier/v2.0.0/images/Intrafocal-0033R.fit) y [Extrafocal-0017R.fit](https://raw.githubusercontent.com/Adrihp06/PyRoddier/v2.0.0/images/Extrafocal-0017R.fit).
+1. Descarga los FITS originales [Intrafocal-0033R.fit](https://raw.githubusercontent.com/Adrihp06/PyRoddier/v2.0.1/images/Intrafocal-0033R.fit) y [Extrafocal-0017R.fit](https://raw.githubusercontent.com/Adrihp06/PyRoddier/v2.0.1/images/Extrafocal-0017R.fit).
 2. En **Tomas**, abre cada archivo en su panel. No recortes ni gires las imágenes: el programa orienta la extrafocal.
 3. Selecciona **T150**: apertura 1500 mm, focal 12 000 mm, píxel físico 13,5 µm, binning 1×1 y longitud de onda de referencia 555 nm. Pulsa **Reconstruir frente**.
 4. Con los modos iniciales deben aparecer **23 301 puntos, RMS 353,45 nm, pico a valle 2201,47 nm y pico PSF/ideal 6,00 %**. Pulsa sobre una imagen para ampliarla.
-5. En **Zernike**, activa o excluye términos y el residuo. Para comparar, abre el TXT de WinRoddier de esa misma pareja. **Exportar resultados** guarda matrices NPZ, metadatos JSON, imágenes PNG y, si hay descomposición modal, un CSV.
+5. En **Zernike**, activa o excluye términos y el residuo. Pulsa **Volver al frente de onda** o `Esc` para ver las imágenes con la selección actual. **Exportar resultados** guarda matrices NPZ, metadatos JSON, imágenes PNG y, si hay descomposición modal, un CSV.
 
 ![Preparación de las dos tomas y perfil T150](docs/resultados/Tomas.png)
 

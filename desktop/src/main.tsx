@@ -6,10 +6,9 @@ import {
   Activity,
   ArrowRight,
   Check,
-  ChevronRight,
   CircleHelp,
   Download,
-  FileChartColumn,
+  ArrowLeft,
   FilePlus2,
   FolderOpen,
   LoaderCircle,
@@ -21,6 +20,7 @@ import {
   Telescope,
   X,
 } from "lucide-react";
+import { ModeChart, modeName } from "./ModeChart";
 import "./style.css";
 
 const author = "Adrián Hernández Padrón";
@@ -67,7 +67,6 @@ type Result = {
   horizontal: boolean;
   extraction?: { native: boolean; defocus_mm: number };
 };
-type Reference = { name: string; values: number[] };
 const fmt = (n: number, d = 2) =>
   n.toLocaleString("es-ES", {
     minimumFractionDigits: d,
@@ -107,7 +106,7 @@ function About() {
           <h3>Referencia para publicaciones</h3>
           <p>
             Hernández Padrón, A. PyRoddier: análisis del frente de onda mediante
-            el test de Roddier. Software, v2.0.0.
+            el test de Roddier. Software, v2.0.1.
           </p>
           <code>github.com/Adrihp06/PyRoddier</code>
           <p>© {author} · Licencia MIT</p>
@@ -182,7 +181,7 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<Result>();
   const [initial, setInitial] = useState<boolean[]>([]);
-  const [ref, setRef] = useState<Reference>();
+  const [showExcluded, setShowExcluded] = useState(false);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -214,7 +213,6 @@ function App() {
   }
   function invalidate() {
     setResult(undefined);
-    setRef(undefined);
     setPage("inputs");
   }
   function load(side: Side) {
@@ -228,7 +226,7 @@ function App() {
       setResult(q);
       setInitial(q.active);
       setIdeal(false);
-      setRef(undefined);
+      setShowExcluded(false);
       setPage("results");
     });
   }
@@ -265,12 +263,37 @@ function App() {
   const valid =
     Object.values(profile).every((n) => Number.isFinite(n) && n > 0) &&
     Number.isInteger(profile.binning);
-  const max = r
-    ? Math.max(
-        0.0000001,
-        ...r.coeff_nm.map((v, i) => (r.active[i] ? Math.abs(v) : 0)),
-      )
-    : 1;
+  const [detail, setDetail] = useState<number>();
+  function backToFront() {
+    setDetail(undefined);
+    setPage("results");
+  }
+  useLayoutEffect(() => {
+    if (page !== "modes") return;
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector('[role="dialog"]')
+      ) {
+        backToFront();
+      }
+    }
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [page]);
+  useLayoutEffect(() => {
+    const target =
+      page === "modes" && detail !== undefined
+        ? document.getElementById(`coefficient-${detail}`)
+        : null;
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center" });
+    } else {
+      document.querySelector("main")?.scrollTo(0, 0);
+    }
+  }, [page, detail]);
   return (
     <div className="shell">
       <header>
@@ -287,7 +310,10 @@ function App() {
               key={id}
               disabled={!!busy || (id !== "inputs" && !r)}
               className={page === id ? "current" : ""}
-              onClick={() => setPage(id)}
+              onClick={() => {
+                setDetail(undefined);
+                setPage(id);
+              }}
             >
               {title}
             </button>
@@ -321,7 +347,10 @@ function App() {
         </div>
       </header>
       <main>
-        <fieldset disabled={!!busy}>
+        <fieldset
+          disabled={!!busy}
+          className={page === "inputs" ? undefined : "analysis"}
+        >
           {page === "inputs" ? (
             <>
               <div className="title">
@@ -496,30 +525,14 @@ function App() {
             </>
           ) : (
             r && (
-              <>
-                <div className="title">
-                  <div>
-                    <label>
-                      {r.motor} · {r.wavelength_nm} nm
-                    </label>
-                    <h1>
-                      {page === "results"
-                        ? "Frente de onda"
-                        : "Coeficientes de Zernike"}
-                    </h1>
-                  </div>
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      request<{ folder: string }>("export", {}, (d) =>
-                        setMessage("Exportado en " + d.folder),
-                      )
-                    }
-                  >
-                    <Download />
-                    Exportar resultados
-                  </button>
-                </div>
+              <div
+                className={page === "results" ? "results-view" : "modes-view"}
+              >
+                <h1 className="sr-only">
+                  {page === "results"
+                    ? "Frente de onda"
+                    : "Coeficientes de Zernike"}
+                </h1>
                 <div className="metrics">
                   {[
                     ["RMS", fmt(r.rms), "nm"],
@@ -533,6 +546,17 @@ function App() {
                       <strong>{v}</strong> {u}
                     </div>
                   ))}
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      request<{ folder: string }>("export", {}, (d) =>
+                        setMessage("Exportado en " + d.folder),
+                      )
+                    }
+                  >
+                    <Download />
+                    Exportar resultados
+                  </button>
                 </div>
                 {page === "results" ? (
                   <>
@@ -631,42 +655,23 @@ function App() {
                         PSF ideal
                       </label>
                     </div>
-                    <section className="card chart">
-                      <button onClick={() => setPage("modes")}>
-                        Modos activos · nm <ChevronRight />
-                      </button>
-                      {r.coeff_nm.length ? (
-                        <div className="bars">
-                          {r.coeff_nm.map((v, i) => (
-                            <button
-                              title={`${r.names[i]} · ${fmt(v, 4)} nm`}
-                              key={i}
-                              onClick={() => setPage("modes")}
-                            >
-                              <i
-                                style={{
-                                  height:
-                                    (r.active[i]
-                                      ? (Math.abs(v) / max) * 46
-                                      : 0) + "%",
-                                  bottom: v >= 0 ? "50%" : "auto",
-                                  top: v < 0 ? "50%" : "auto",
-                                  background:
-                                    v < 0 ? "var(--negative)" : "var(--blue)",
-                                }}
-                              />
-                              <small>Z{i + 1}</small>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p>OPD sin tabla de coeficientes.</p>
-                      )}
-                    </section>
+                    <ModeChart
+                      result={r}
+                      showExcluded={showExcluded}
+                      setShowExcluded={setShowExcluded}
+                      openModes={(index) => {
+                        setDetail(index);
+                        setPage("modes");
+                      }}
+                    />
                   </>
                 ) : (
                   <>
-                    <div className="options">
+                    <div className="options mode-actions">
+                      <button className="back-to-front" onClick={backToFront}>
+                        <ArrowLeft /> Volver al frente de onda
+                      </button>
+                      <h2>Editar modos</h2>
                       <button onClick={() => render({ active: initial })}>
                         <RotateCcw />
                         Restaurar
@@ -685,91 +690,56 @@ function App() {
                       >
                         Ninguno
                       </button>
-                      {!!r.coeff_nm.length && (
-                        <button
-                          className="outline ml-auto"
-                          onClick={() =>
-                            request<Reference>("compare", {}, setRef)
-                          }
-                        >
-                          <FileChartColumn />
-                          Comparar con WinRoddier
-                        </button>
-                      )}
                     </div>
-                    {ref && (
-                      <p>
-                        Referencia: {ref.name} · Comprueba que sea la misma
-                        observación. Δ = PyRoddier − WinRoddier.
-                      </p>
-                    )}
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Activo</th>
-                          <th>Componente</th>
-                          <th>Ondas</th>
-                          <th>PyRoddier · nm</th>
-                          {ref && (
-                            <>
-                              <th>WinRoddier · nm</th>
-                              <th>Δ · nm</th>
-                              <th>|Δ| · %</th>
-                            </>
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {r.names.map((name, i) => {
-                          const v = r.coeff_nm[i],
-                            w = ref?.values[i];
-                          return (
-                            <tr key={name}>
-                              <td>
-                                <input
-                                  aria-label={name}
-                                  type="checkbox"
-                                  checked={r.active[i]}
-                                  onChange={() =>
-                                    render({
-                                      active: r.active.map((a, j) =>
-                                        j === i ? !a : a,
-                                      ),
-                                    })
-                                  }
-                                />
-                              </td>
-                              <td>
-                                {v != null ? `Z${i + 1} · ` : ""}
-                                {name}
-                              </td>
-                              <td>
-                                {v != null ? fmt(v / r.wavelength_nm, 5) : "—"}
-                              </td>
-                              <td>{v != null ? fmt(v, 7) : "—"}</td>
-                              {ref && (
-                                <>
-                                  <td>{w != null ? fmt(w, 7) : "—"}</td>
-                                  <td>
-                                    {w != null ? (v - w).toPrecision(5) : "—"}
-                                  </td>
-                                  <td>
-                                    {w
-                                      ? Math.abs(
-                                          (100 * (v - w)) / w,
-                                        ).toPrecision(5)
-                                      : "—"}
-                                  </td>
-                                </>
-                              )}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                    <div className="mode-table">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Activo</th>
+                            <th>Componente</th>
+                            <th>Ondas</th>
+                            <th>Coeficiente · nm</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {r.names.map((name, i) => {
+                            const v = r.coeff_nm[i];
+                            return (
+                              <tr key={name}>
+                                <td>
+                                  <input
+                                    id={`coefficient-${i}`}
+                                    aria-label={modeName(name)}
+                                    type="checkbox"
+                                    checked={r.active[i]}
+                                    onChange={() =>
+                                      render({
+                                        active: r.active.map((a, j) =>
+                                          j === i ? !a : a,
+                                        ),
+                                      })
+                                    }
+                                  />
+                                </td>
+                                <td>
+                                  {v != null ? `Z${i + 1} · ` : ""}
+                                  {modeName(name)}
+                                </td>
+                                <td>
+                                  {v != null
+                                    ? fmt(v / r.wavelength_nm, 5)
+                                    : "—"}
+                                </td>
+                                <td>{v != null ? fmt(v, 7) : "—"}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </>
                 )}
-              </>
+              </div>
             )
           )}
         </fieldset>
@@ -798,7 +768,10 @@ function App() {
           ) : (
             <>
               <i className="on" />
-              Local · {r?.extraction?.native ? "CPU nativa" : "PyRoddier 2.0"}
+              Local · {r?.extraction?.native ? "CPU nativa" : "PyRoddier 2.0.1"}
+              {page !== "inputs" &&
+                r &&
+                ` · ${r.motor} · ${r.wavelength_nm} nm`}
             </>
           )}
         </span>

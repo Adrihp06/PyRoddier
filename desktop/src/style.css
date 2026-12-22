@@ -140,7 +140,6 @@ header {
 h1,
 h2,
 .figure > span,
-.chart > button,
 .metrics strong {
   font-family: "Space Grotesk", Inter, sans-serif;
   font-weight: 600;
@@ -225,7 +224,7 @@ main .outline:hover:enabled,
 }
 .shell {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
 }
 main {
@@ -268,8 +267,7 @@ h1,
   margin-left: auto;
 }
 h2,
-.figure > span,
-.chart > button {
+.figure > span {
   font-size: 19px;
   letter-spacing: -0.4px;
 }
@@ -281,14 +279,15 @@ h2,
   align-self: flex-start;
   margin-top: 2px;
 }
-i:not(.bars i) {
+.status i,
+footer i {
   display: inline-block;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--gold);
 }
-i.on:not(.bars i) {
+i.on {
   background: var(--positive);
 }
 .workspace {
@@ -507,7 +506,7 @@ footer {
   font-size: 12px;
   color: #d0dde1;
 }
-footer .on:not(.bars i) {
+footer .on {
   background: #9cd8b5;
 }
 footer svg {
@@ -575,58 +574,81 @@ footer svg {
   margin-top: 18px;
   background: #070d16;
 }
+/* Let the three images share the remaining viewport height. The controls and
+   the complete coefficient list keep their own natural text sizes. */
+fieldset.analysis {
+  --space: clamp(6px, 1.15vh, 15px);
+  height: 100%;
+  max-height: 1140px;
+  padding-block: var(--space);
+}
+.results-view,
+.modes-view {
+  display: grid;
+  height: 100%;
+  gap: var(--space);
+  grid-template-rows: auto minmax(144px, 1fr) auto auto;
+}
+.modes-view {
+  grid-template-rows: auto auto minmax(130px, 1fr);
+}
 .metrics,
 .figures {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  margin-bottom: 15px;
-  gap: 14px;
+  gap: 12px;
+}
+.metrics {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  align-items: center;
 }
 .metrics > div {
-  padding: 13px 18px;
+  padding: clamp(4px, 0.8vh, 12px) 14px;
   color: var(--muted);
+  white-space: nowrap;
 }
 .metrics strong {
   color: var(--ink);
-  font-size: 29px;
-  letter-spacing: -1px;
-  line-height: 1.3;
+  font-size: clamp(21px, 3vh, 29px);
+  letter-spacing: -0.8px;
+  line-height: 1.2;
 }
 .metrics small {
   display: block;
-  margin-bottom: 4px;
 }
 .figures {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
 }
 .figure {
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: 100%;
   gap: 0;
-  padding: 0 15px;
-  justify-content: space-between;
+  padding: 0 12px;
 }
 .figure:hover:enabled {
   border-color: var(--blue);
 }
 .figure > span {
   width: 100%;
-  padding: 13px 1px;
+  padding: clamp(4px, 0.85vh, 12px) 1px;
 }
 .figure img {
-  height: clamp(220px, min(34vh, 27vw), 410px);
+  height: 100%;
+  min-height: 0;
   width: 100%;
   object-fit: contain;
   background: #070d16;
   border-radius: 3px;
 }
 .figure small {
-  padding: 9px 0;
+  padding: clamp(3px, 0.64vh, 8px) 0;
+  justify-content: center;
   font-size: 12px;
 }
 .options {
   flex-wrap: wrap;
   gap: 14px;
-  margin-bottom: 15px;
 }
 .options input:not([type="checkbox"]) {
   width: 74px;
@@ -641,50 +663,201 @@ footer svg {
   display: flex;
   align-items: center;
 }
-.chart {
-  padding: 13px 20px 28px;
+.mode-chart {
+  padding: var(--space) 16px;
+  --value-width: 10ch;
+  --row-padding: clamp(1px, calc(1.45vh - 8px), 7px);
 }
-.chart > button:hover {
-  color: var(--accent);
+.mode-chart[data-dense="true"] {
+  --row-padding: clamp(0px, calc(1.2vh - 9px), 5px);
 }
-.bars {
+.mode-toolbar,
+.mode-filter {
   display: flex;
-  height: clamp(72px, 10vh, 135px);
-  border-block: 1px solid var(--soft);
-  margin-top: 8px;
-  position: relative;
+  align-items: center;
 }
-.bars:before {
-  content: "";
-  position: absolute;
-  width: 100%;
-  border-top: 1px solid var(--line);
-  top: 50%;
+.mode-toolbar {
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-bottom: 4px;
 }
-.bars button {
-  flex: 1;
-  position: relative;
+.mode-toolbar h2 {
+  margin-right: auto;
 }
-.bars i {
-  position: absolute;
-  width: 64%;
-}
-.bars small {
-  position: absolute;
-  top: 103%;
+.mode-toolbar h2 span {
   font:
-    400 11px "JetBrains Mono",
-    monospace;
+    500 13px Inter,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+  margin-left: 4px;
 }
-.bars button:hover {
+.mode-filter {
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--soft);
+  border-radius: 6px;
+}
+.mode-filter button,
+.edit-modes {
+  font-size: 13px;
+  font-weight: 550;
+  padding: 4px 11px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.mode-filter button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 1px 3px #0002;
+}
+.edit-modes {
+  gap: 4px;
+  color: var(--accent);
+  padding-inline: 5px;
+}
+.edit-modes:hover,
+.mode-filter button[aria-pressed="false"]:hover,
+.mode-row:hover,
+.mode-row:focus-visible,
+tr:focus-within {
   background: var(--hint);
 }
+.mode-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 36px;
+  position: relative;
+}
+.mode-columns:has(.mode-column + .mode-column)::before {
+  content: "";
+  position: absolute;
+  height: 100%;
+  left: 50%;
+  border-left: 1px solid var(--soft);
+}
+.mode-row,
+.mode-axis {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 35px minmax(150px, 1fr) minmax(64px, 1.38fr) var(
+      --value-width
+    );
+  gap: 9px;
+  align-items: center;
+  text-align: left;
+  padding: var(--row-padding) 5px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.mode-axis {
+  color: var(--muted);
+  font-weight: 500;
+  padding-block: 0 3px;
+}
+.mode-axis > span {
+  font-size: 12px;
+}
+.mode-axis > span:first-child {
+  grid-column: span 2;
+}
+.mode-axis > span:last-child,
+.mode-value {
+  text-align: right;
+}
+.mode-row {
+  border-top: 1px solid var(--soft);
+}
+.mode-id,
+.mode-value {
+  font:
+    550 14px "JetBrains Mono",
+    monospace;
+  white-space: nowrap;
+}
+.mode-id {
+  color: var(--muted);
+  font-size: 13px;
+}
+.mode-row[data-active="false"] {
+  color: var(--muted);
+}
+.mode-excluded {
+  text-align: center;
+  font-size: 12px;
+}
+.mode-scale {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: "JetBrains Mono", monospace;
+}
+.mode-track {
+  position: relative;
+  height: 10px;
+  background: var(--surface);
+  border-radius: 2px;
+}
+.mode-track::before {
+  content: "";
+  position: absolute;
+  inset: -4px auto -4px 50%;
+  border-left: 1px solid var(--muted);
+}
+.mode-track span {
+  position: absolute;
+  height: 100%;
+}
+.mode-track .plus {
+  left: 50%;
+  background: var(--blue);
+  border-radius: 0 2px 2px 0;
+}
+.mode-track .minus {
+  right: 50%;
+  background: var(--negative);
+  border-radius: 2px 0 0 2px;
+}
+@media (max-width: 1100px) {
+  .mode-chart {
+    padding-inline: 12px;
+  }
+  .mode-columns {
+    column-gap: 22px;
+  }
+  .mode-row,
+  .mode-axis {
+    column-gap: 5px;
+    padding-inline: 2px;
+  }
+}
+.mode-actions .back-to-front {
+  background: var(--slate);
+  color: var(--contrast);
+  border-color: var(--slate);
+}
+.mode-actions .back-to-front:hover:enabled {
+  background: var(--accent);
+}
+.mode-actions h2 {
+  margin-right: auto;
+}
+.mode-table {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  scroll-padding-top: 40px;
+}
 table {
+  border: none;
+  overflow: visible;
   width: 100%;
   text-align: right;
   border-collapse: separate;
   border-spacing: 0;
-  margin-top: 12px;
 }
 th,
 td {
@@ -692,6 +865,9 @@ td {
   border-bottom: 1px solid var(--soft);
 }
 th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: var(--surface);
   font-size: 13px;
   font-weight: 550;
@@ -772,10 +948,20 @@ input[type="checkbox"] {
     margin-bottom: 16px;
   }
   .metrics > div {
-    padding: 11px;
+    padding-inline: 8px;
   }
   .metrics strong {
-    font-size: 24px;
+    font-size: 21px;
+  }
+  .metrics small {
+    font-size: 12px;
+  }
+  .metrics .primary {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+  .options {
+    gap: 9px;
   }
   .capture p,
   .details {
@@ -803,20 +989,11 @@ input[type="checkbox"] {
   fieldset {
     padding-block: 15px;
   }
-  .title,
-  .options,
-  .metrics,
-  .figures {
+  .title {
     margin-bottom: 11px;
   }
-  .metrics > div {
-    padding-block: 8px;
-  }
   .figure > span {
-    padding-block: 8px;
-  }
-  .chart {
-    padding-top: 8px;
+    font-size: 17px;
   }
   .setup h2 {
     padding-block: 12px;
@@ -828,5 +1005,30 @@ input[type="checkbox"] {
   }
   .engine {
     padding-block: 13px;
+  }
+}
+@media (max-height: 720px) {
+  header {
+    min-height: 48px;
+    padding-block: 6px;
+  }
+  footer {
+    height: 30px;
+  }
+  .mode-chart {
+    padding-block: 5px;
+  }
+  .mode-toolbar {
+    margin-bottom: 1px;
+  }
+  .mode-filter {
+    padding: 1px;
+  }
+  .mode-row {
+    line-height: 1.25;
+  }
+  .options select,
+  .options input:not([type="checkbox"]) {
+    padding-block: 3px;
   }
 }

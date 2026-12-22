@@ -18,7 +18,7 @@ from src.core.interferometry import calculate_interferogram
 from src.core.iterative import reconstruct_iterative
 from src.core.psf import calculate_psf
 from src.core.reference_optics import reference_psf, reference_rgb, supports_reference_psf
-from src.core.winroddier import load_reference, read_coefficients
+from src.core.winroddier import load_reference
 
 
 FRONT = ['211847', '4348ae', '0a9eb2', '68dba6', 'f1de78', 'f88443', 'cf3156']
@@ -66,7 +66,6 @@ class Session:
         self.files = {}
         self.result = None
         self.settings = {}
-        self.reference = None
         self.last = None
 
     def process(self, op, params=None, path=None):
@@ -102,7 +101,6 @@ class Session:
                 q = reconstruct_iterative(self.frames['intra'], self.frames['extra'], aperture,
                                           focal, pitch*binning, wavelength)
                 self.settings = dict(params, files=self.files.copy())
-            self.reference = None
             self.result = q
             self.last = None
             self.ideal = {}
@@ -112,11 +110,6 @@ class Session:
             raise ValueError('Primero reconstruye una pareja o abre un OPD.')
         if op == 'render':
             return self.render(params)
-        if op == 'compare':
-            if len(self.result['zernike_coeffs']) != 23:
-                raise ValueError('No hay 22 modos anulares disponibles.')
-            self.reference = read_coefficients(path)
-            return dict(name=Path(path).name, values=self.reference.tolist())
         if op == 'export' and self.last is not None:
             return self.export(Path(path))
         raise ValueError('Operación no disponible.')
@@ -195,17 +188,10 @@ class Session:
         if metrics['coeff_nm']:
             with (root/'zernike.csv').open('w', encoding='utf-8-sig', newline='') as file:
                 writer = csv.writer(file)
-                header = ['modo', 'nombre', 'activo', 'ondas', 'nm']
-                if self.reference is not None:
-                    header.extend(['winroddier_nm', 'delta_nm', 'error_absoluto_nm', 'error_absoluto_pct'])
-                writer.writerow(header)
+                writer.writerow(['modo', 'nombre', 'activo', 'ondas', 'nm'])
                 for i, nm in enumerate(metrics['coeff_nm']):
                     row = [i+1, metrics['names'][i], int(metrics['active'][i]),
                            nm/metrics['wavelength_nm'], nm]
-                    if self.reference is not None:
-                        reference = self.reference[i]
-                        delta = nm-reference
-                        row.extend([reference, delta, abs(delta), abs(100*delta/reference) if reference else None])
                     writer.writerow(row)
         return dict(folder=str(root))
 

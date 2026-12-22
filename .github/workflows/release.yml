@@ -70,6 +70,7 @@ jobs:
           hdiutil attach desktop/src-tauri/target/release/bundle/dmg/*.dmg -mountpoint "$RUNNER_TEMP/volume"
           ditto "$RUNNER_TEMP/volume/PyRoddier.app" "$RUNNER_TEMP/PyRoddier.app"
           hdiutil detach "$RUNNER_TEMP/volume"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/PyRoddier.app"
           python3 desktop/check_engine.py "$RUNNER_TEMP/PyRoddier.app/Contents/Resources/engine"
           python3 desktop/check_launcher.py "$RUNNER_TEMP/PyRoddier.app/Contents/MacOS/pyroddier"
           "$RUNNER_TEMP/PyRoddier.app/Contents/MacOS/pyroddier" & app=$!

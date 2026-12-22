@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "Si utilizas PyRoddier en un trabajo científico, cita el software e indica la versión y el motor de reconstrucción."
 title: "PyRoddier: análisis del frente de onda mediante el test de Roddier"
 type: software
-version: "2.0.0"
+version: "2.0.1"
 authors:
   - family-names: "Hernández Padrón"
     given-names: "Adrián"
