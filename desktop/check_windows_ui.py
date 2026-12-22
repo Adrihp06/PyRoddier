@@ -2,10 +2,12 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, expect
 from pywinauto import Application
@@ -74,13 +76,25 @@ def run(exe):
         output = root / 'output'
         output.mkdir()
         # Ephemeral port on loopback, only for this process on a disposable runner.
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
         env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(profile),
-                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=0')
+                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={port}')
         with subprocess.Popen([exe], cwd=root, env=env) as process:
             try:
-                port_file = wait_for(lambda: next(profile.rglob('DevToolsActivePort'), None))
-                port = port_file.read_text().splitlines()[0]
-                browser = pw.chromium.connect_over_cdp('http://127.0.0.1:' + port)
+                endpoint = f'http://127.0.0.1:{port}'
+
+                def ready():
+                    if process.poll() is not None:
+                        raise RuntimeError(f'Exited: {process.returncode}')
+                    try:
+                        with urlopen(endpoint + '/json/version', timeout=2) as response:
+                            return json.load(response)['webSocketDebuggerUrl']
+                    except OSError:
+                        return None
+
+                browser = pw.chromium.connect_over_cdp(wait_for(ready, 20))
                 page = wait_for(lambda: next((p for context in browser.contexts for p in context.pages), None))
                 app = Application(backend='win32').connect(process=process.pid)
                 try:
