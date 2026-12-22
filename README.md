@@ -4,7 +4,7 @@
 
 **Autor: Adrián Hernández Padrón** · [Licencia MIT](LICENSE) · [Cómo citar](CITATION.cff) · [Memoria técnica en PDF](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/Memoria-PyRoddier-2.0.pdf)
 
-![PyRoddier 2.0 con la pareja 0033/0017 del T150: frente de onda, interferograma y PSF](docs/resultados/Resultados.png)
+![PyRoddier 2.0.1 con la pareja 0033/0017 del T150: frente de onda, interferograma, PSF y coeficientes activos](docs/resultados/Frente-2.0.1.png)
 
 ## Descargar e instalar
 
