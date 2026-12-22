@@ -39,11 +39,4 @@ jobs:
           $dir = "$env:RUNNER_TEMP\PyRoddier"
           $p = Start-Process $installer.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Installation failed' }
-          uv run --no-project --python 3.12 --with playwright==1.55.0 --with pywinauto==0.6.9 python desktop/check_windows_ui.py "$dir\pyroddier.exe"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Windows-UI
-          path: |
-            results.png
-            returned.png
+          uv run --no-project --python 3.12 --with pywinauto==0.6.9 python desktop/check_windows_ui.py "$dir\pyroddier.exe"

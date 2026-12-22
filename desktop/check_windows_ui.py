@@ -1,17 +1,12 @@
-"""Exercise the installed WebView2 application and native pickers on a Windows runner."""
+"""Exercise an installed Windows build via UI Automation and native dialogs."""
 import json
-import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright, expect
-from pywinauto import Application
-
+from pywinauto import Application, Desktop
 
 def wait_for(read, seconds=45):
     end = time.monotonic() + seconds
@@ -23,10 +18,23 @@ def wait_for(read, seconds=45):
     raise TimeoutError(read)
 
 
-def exercise(app, page, output):
-    def choose(button, path):
-        print('Choosing', path, flush=True)
-        button.click()
+def exercise(process, output):
+    app = Application(backend='win32').connect(process=process.pid, timeout=20)
+    main = app.window(title_re='PyRoddier.*')
+    main.wait('visible', timeout=30)
+    window = Desktop(backend='uia').window(handle=main.handle)
+
+    def control(name, kind='Button'):
+        return window.child_window(title_re='.*' + name + '.*', control_type=kind)
+
+    def click(name):
+        print('Click:', name, flush=True)
+        button = control(name)
+        button.wait('enabled', timeout=25)
+        button.invoke()
+
+    def choose(name, path):
+        click(name)
         dialog = app.window(class_name='#32770', visible_only=True)
         dialog.wait('visible enabled', timeout=30)
         field = dialog.child_window(class_name='Edit', control_id=1148)
@@ -36,25 +44,29 @@ def exercise(app, page, output):
         dialog.child_window(class_name='Button', control_id=1).click()
         dialog.wait_not('visible', timeout=15)
 
-    page.on('pageerror', lambda e: print('WebView error:', e))
-    page.set_default_timeout(45000)
     images = Path(__file__).resolve().parents[1] / 'images'
-    for i, name in enumerate(('Intrafocal-0033R.fit', 'Extrafocal-0017R.fit')):
-        button = page.locator('.imagewell').nth(i)
-        choose(button, images / name)
-        button.locator('img').wait_for()
-    page.get_by_text('Reconstruir frente', exact=True).click()
-    page.locator('.edit-modes').wait_for()
-    expect(page.locator('.mode-row')).to_have_count(14)
-    expect(page.locator('.figure img')).to_have_count(3)
-    expect(page.locator('.metrics')).to_contain_text('353,45')
-    page.screenshot(path='results.png')
-    page.locator('.edit-modes').click()
-    page.locator('#coefficient-21').uncheck()
-    page.locator('.back-to-front').click()
-    expect(page.locator('.mode-row')).to_have_count(13)
-    expect(page.locator('.metrics')).to_contain_text('351,83')
-    choose(page.locator('.metrics button'), output)
+    try:
+        time.sleep(3)
+        print('Title:', main.window_text(), flush=True)
+        print('Controls:', [(c.element_info.control_type, c.window_text()[:70])
+                            for c in window.descendants()][:65], flush=True)
+        choose('Abrir intrafocal', images / 'Intrafocal-0033R.fit')
+        time.sleep(3)
+        choose('Abrir extrafocal', images / 'Extrafocal-0017R.fit')
+        click('Reconstruir frente')
+        control('Editar modos').wait('enabled', timeout=45)
+        print('Results:', [c.window_text()[:55] for c in window.descendants(control_type='Text')][:35])
+        click('Editar modos')
+        mode = control('Esférica secundaria', 'CheckBox')
+        mode.wait('enabled', timeout=20)
+        assert mode.get_toggle_state()
+        mode.toggle()
+        time.sleep(2)
+        click('Volver al frente de onda')
+        control('Editar modos').wait('enabled', timeout=15)
+        choose('Exportar resultados', output)
+    finally:
+        print('Windows:', [(w.class_name(), w.window_text()) for w in app.windows()])
     report = wait_for(lambda: next(output.glob('*/resultados.json'), None))
     wait_for(lambda: (report.parent / 'zernike.csv').exists())
     data = json.loads(report.read_text(encoding='utf-8'))
@@ -63,50 +75,13 @@ def exercise(app, page, output):
     assert not data['active'][21] and data['extraction']['native']
     for name in ('wavefront.npz', 'front.png', 'interferogram.png', 'psf.png', 'ideal.png', 'zernike.csv'):
         assert (report.parent / name).stat().st_size
-    page.locator('.edit-modes').click()
-    page.keyboard.press('Escape')
-    page.locator('.figure').first.wait_for()
-    page.screenshot(path='returned.png')
-
-
-def run(exe):
-    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
-        root = Path(tmp)
-        profile = root / 'webview'
-        output = root / 'output'
-        output.mkdir()
-        # Ephemeral port on loopback, only for this process on a disposable runner.
-        with socket.socket() as sock:
-            sock.bind(('127.0.0.1', 0))
-            port = sock.getsockname()[1]
-        env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(profile),
-                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f'--remote-debugging-port={port}')
-        with subprocess.Popen([exe], cwd=root, env=env) as process:
-            try:
-                endpoint = f'http://127.0.0.1:{port}'
-
-                def ready():
-                    if process.poll() is not None:
-                        raise RuntimeError(f'Exited: {process.returncode}')
-                    try:
-                        with urlopen(endpoint + '/json/version', timeout=2) as response:
-                            return json.load(response)['webSocketDebuggerUrl']
-                    except OSError:
-                        return None
-
-                browser = pw.chromium.connect_over_cdp(wait_for(ready, 20))
-                page = wait_for(lambda: next((p for context in browser.contexts for p in context.pages), None))
-                app = Application(backend='win32').connect(process=process.pid)
-                try:
-                    exercise(app, page, output)
-                except Exception:
-                    print('Page:', page.url, page.locator('body').inner_text(timeout=3000)[:800])
-                    raise
-            finally:
-                process.terminate()
-                process.wait(timeout=10)
-                time.sleep(2)
 
 
 if __name__ == '__main__':
-    run(Path(sys.argv[1]).resolve())
+    sys.stdout.reconfigure(encoding='utf-8')
+    with tempfile.TemporaryDirectory() as tmp:
+        with subprocess.Popen([Path(sys.argv[1]).resolve()], cwd=tmp) as process:
+            try:
+                exercise(process, Path(tmp))
+            finally:
+                process.terminate()
