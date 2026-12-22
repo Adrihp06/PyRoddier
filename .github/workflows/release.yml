@@ -1,170 +1,79 @@
-name: Build and Release Executables
-
+name: Desktop installers
 on:
-  release:
-    types: [published]
-
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
 jobs:
-  build:
+  desktop:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - {os: ubuntu-24.04, bundle: deb}
+          - {os: windows-latest, bundle: nsis}
+          - {os: macos-latest, bundle: dmg}
     runs-on: ${{ matrix.os }}
-    env:
-      TAG_NAME: ${{ github.ref_name }}
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Set up Python
-        run: uv python install 3.11
-
-      - name: Install dependencies
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v6
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - if: runner.os == 'Linux'
         run: |
-          uv sync --all-extras --frozen
-          uv pip install pyinstaller
-
-      - name: Set platform name and extension
-        run: |
-          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
-            echo "PLATFORM_NAME=windows" >> $GITHUB_ENV
-            echo "EXT=zip" >> $GITHUB_ENV
-          elif [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
-            echo "PLATFORM_NAME=linux" >> $GITHUB_ENV
-            echo "EXT=tar.gz" >> $GITHUB_ENV
-          elif [[ "${{ matrix.os }}" == "macos-latest" ]]; then
-            echo "PLATFORM_NAME=mac" >> $GITHUB_ENV
-            echo "EXT=zip" >> $GITHUB_ENV
-          fi
-        shell: bash
-
-      - name: Build and compress executable (Windows)
-        if: matrix.os == 'windows-latest'
-        shell: powershell
-        run: |
-          $env:APP_NAME = "pyroddier-windows-${{ env.TAG_NAME }}"
-          uv run pyinstaller src\main.py --noconfirm --clean --name $env:APP_NAME --distpath dist --add-data "icons;icons" --windowed --icon=icons\pyroddier_logo.png
-          Compress-Archive -Path "dist\$env:APP_NAME\*" -DestinationPath "dist\$env:APP_NAME.zip"
-
-      - name: Build and compress executable (macOS/Linux)
-        if: matrix.os != 'windows-latest'
-        shell: bash
-        run: |
-          APP_NAME="pyroddier-${{ env.PLATFORM_NAME }}-${TAG_NAME}"
-          uv run pyinstaller src/main.py \
-            --noconfirm \
-            --clean \
-            --name "$APP_NAME" \
-            --distpath dist/ \
-            --add-data "icons:icons" \
-            --windowed \
-            --icon=icons/pyroddier_logo.png
-
-          cd dist
-
-          # Limpia archivos temporales
-          find . -name '__pycache__' -type d -exec rm -r {} + || true
-          find . -name '*.py[co]' -delete || true
-
-          if [[ "${{ env.PLATFORM_NAME }}" == "mac" ]]; then
-            zip -r "${APP_NAME}.zip" "${APP_NAME}.app"
-            rm -rf "${APP_NAME}.app"
-          elif [[ "${{ env.PLATFORM_NAME }}" == "linux" ]]; then
-            tar -czvf "${APP_NAME}.tar.gz" "${APP_NAME}"
-            rm -rf "${APP_NAME}"
-          fi
-
-      - name: Upload compressed artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: "pyroddier-${{ env.PLATFORM_NAME }}-${{ env.TAG_NAME }}"
-          path: |
-            dist/*.zip
-            dist/*.tar.gz
-
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts/
-
-      - name: Find built executables
-        id: find_assets
-        shell: bash
-        run: |
-          WINDOWS_ASSET=$(find artifacts/ -type f -name "*windows*.zip" | head -n 1)
-          MAC_ASSET=$(find artifacts/ -type f -name "*mac*.zip" | head -n 1)
-          LINUX_ASSET=$(find artifacts/ -type f -name "*linux*.tar.gz" | head -n 1)
-
-          echo "windows_asset=$WINDOWS_ASSET" >> $GITHUB_OUTPUT
-          echo "mac_asset=$MAC_ASSET" >> $GITHUB_OUTPUT
-          echo "linux_asset=$LINUX_ASSET" >> $GITHUB_OUTPUT
-
-          # Get the repository URL and tag name
-          REPO_URL="https://github.com/${{ github.repository }}"
-          TAG_NAME="${{ github.ref_name }}"
-
-          echo "## 🚀 PyRoddier Release $TAG_NAME" > release_notes.md
-          echo "" >> release_notes.md
-          echo "### 📦 Downloads" >> release_notes.md
-          echo "" >> release_notes.md
-          echo "Select the appropriate version for your operating system:" >> release_notes.md
-          echo "" >> release_notes.md
-
-          if [[ -f "$WINDOWS_ASSET" ]]; then
-            WINDOWS_NAME=$(basename "$WINDOWS_ASSET")
-            echo "#### 🪟 Windows" >> release_notes.md
-            echo "- **[Download $WINDOWS_NAME]($REPO_URL/releases/download/$TAG_NAME/$WINDOWS_NAME)**" >> release_notes.md
-            echo "  - Extract the ZIP file and run the executable" >> release_notes.md
-            echo "" >> release_notes.md
-          fi
-
-          if [[ -f "$MAC_ASSET" ]]; then
-            MAC_NAME=$(basename "$MAC_ASSET")
-            echo "#### 🍎 macOS" >> release_notes.md
-            echo "- **[Download $MAC_NAME]($REPO_URL/releases/download/$TAG_NAME/$MAC_NAME)**" >> release_notes.md
-            echo "  - Extract the ZIP file and run the .app bundle" >> release_notes.md
-            echo "  - You may need to allow the app in System Preferences > Security & Privacy" >> release_notes.md
-            echo "" >> release_notes.md
-          fi
-
-          if [[ -f "$LINUX_ASSET" ]]; then
-            LINUX_NAME=$(basename "$LINUX_ASSET")
-            echo "#### 🐧 Linux" >> release_notes.md
-            echo "- **[Download $LINUX_NAME]($REPO_URL/releases/download/$TAG_NAME/$LINUX_NAME)**" >> release_notes.md
-            echo "  - Extract: \`tar -xzvf $LINUX_NAME\`" >> release_notes.md
-            echo "  - Make executable: \`chmod +x pyroddier-linux-$TAG_NAME/pyroddier-linux-$TAG_NAME\`" >> release_notes.md
-            echo "  - Run: \`./pyroddier-linux-$TAG_NAME/pyroddier-linux-$TAG_NAME\`" >> release_notes.md
-            echo "" >> release_notes.md
-          fi
-
-          echo "### 📋 Requirements" >> release_notes.md
-          echo "" >> release_notes.md
-          echo "- No Python installation required" >> release_notes.md
-          echo "- All dependencies are included in the executable" >> release_notes.md
-          echo "" >> release_notes.md
-          echo "### 🐛 Issues" >> release_notes.md
-          echo "" >> release_notes.md
-          echo "If you encounter any issues, please report them [here]($REPO_URL/issues)" >> release_notes.md
-
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v1
-        with:
-          files: |
-            ${{ steps.find_assets.outputs.windows_asset }}
-            ${{ steps.find_assets.outputs.mac_asset }}
-            ${{ steps.find_assets.outputs.linux_asset }}
-          body_path: release_notes.md
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb
+      - name: Portable engine and numerical tests
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          QT_QPA_PLATFORM: offscreen
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          uv sync --frozen --extra dev --python 3.12
+          uv run --frozen --extra dev --with pyinstaller python desktop/build_engine.py
+          uv run --frozen --extra dev python -m pytest -q tests/core/test_reference_optics.py
+          python desktop/check_engine.py desktop/src-tauri/engine
+      - working-directory: desktop
+        run: |
+          npm ci
+          npm run tauri build -- --config src-tauri/tauri.bundle.conf.json --bundles ${{ matrix.bundle }}
+      - name: Install and open Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./desktop/src-tauri/target/release/bundle/deb/*.deb
+          python desktop/check_engine.py "$(dirname "$(dpkg -L py-roddier | grep '/engine/pyroddier-engine$')")"
+          xvfb-run -a bash -ec 'pyroddier & app=$!; sleep 6; kill -0 "$app"; kill "$app"'
+      - name: Install and open Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem desktop/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $dir = "$env:RUNNER_TEMP\PyRoddier"
+          $p = Start-Process $installer.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Installation failed' }
+          python desktop/check_engine.py "$dir\engine"
+          if ($LASTEXITCODE -ne 0) { throw 'Engine failed' }
+          $app = Start-Process "$dir\pyroddier.exe" -PassThru
+          Start-Sleep 6
+          if ($app.HasExited -or !$app.MainWindowHandle) { throw 'Window not found' }
+          Stop-Process $app.Id
+      - name: Install and open macOS
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach desktop/src-tauri/target/release/bundle/dmg/*.dmg -mountpoint "$RUNNER_TEMP/volume"
+          ditto "$RUNNER_TEMP/volume/PyRoddier.app" "$RUNNER_TEMP/PyRoddier.app"
+          hdiutil detach "$RUNNER_TEMP/volume"
+          python3 desktop/check_engine.py "$RUNNER_TEMP/PyRoddier.app/Contents/Resources/engine"
+          "$RUNNER_TEMP/PyRoddier.app/Contents/MacOS/pyroddier" & app=$!
+          sleep 6
+          kill -0 "$app"
+          kill "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PyRoddier-${{ matrix.bundle }}
+          if-no-files-found: error
+          path: desktop/src-tauri/target/release/bundle/${{ matrix.bundle }}/*.${{ matrix.bundle == 'nsis' && 'exe' || matrix.bundle }}

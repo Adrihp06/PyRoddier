@@ -4,7 +4,6 @@
 import unittest
 import numpy as np
 from PyQt5.QtWidgets import QApplication
-from PyQt5.QtCore import QTimer
 import sys
 
 from src.gui.workers import RoddierWorkerThread
@@ -123,23 +122,36 @@ class TestRoddierWorkerThread(unittest.TestCase):
         self.assertIsNotNone(worker.finished)
         self.assertIsNotNone(worker.error)
 
+    def run_worker(self, telescope, params):
+        worker = RoddierWorkerThread(self.intra_image, self.extra_image, telescope, params)
+        result = {}
+        worker.finished.connect(result.update)
+        worker.error.connect(lambda message: result.update(error=message))
+        worker.start()
+        self.assertTrue(worker.wait(10000))
+        self.app.processEvents()
+        return result
+
     def test_worker_run_success(self):
-        """Test de ejecución exitosa del worker."""
-        # NOTA: Este test se omite porque requiere un event loop de Qt corriendo
-        # para que las señales se emitan correctamente. En un entorno de CI/CD
-        # sin display, esto puede no funcionar correctamente.
-        # La funcionalidad del worker se prueba mediante tests de integración.
-        self.skipTest("Requiere event loop de Qt activo")
+        result = self.run_worker(self.telescope_params, self.roddier_params)
+        self.assertNotIn('error', result)
+        self.assertEqual(len(result['zernike_coeffs']), 11)
+        mask = result['annular_mask']
+        self.assertTrue(np.all(result['wavefront'][~mask] == 0))
+        self.assertGreater(result['wavefront'][mask].std(), 0)
+        binned = self.run_worker(dict(self.telescope_params, binning='2x2'), self.roddier_params)
+        self.assertAlmostEqual(binned['dz_mm'], result['dz_mm']*2)
+        np.testing.assert_allclose(binned['wavefront'], 2*result['wavefront'])
 
     def test_worker_with_invalid_images(self):
-        """Test de worker con imágenes inválidas."""
-        # NOTA: Este test se omite porque requiere un event loop de Qt corriendo
-        self.skipTest("Requiere event loop de Qt activo")
+        self.extra_image = self.extra_image[:-1]
+        result = self.run_worker(self.telescope_params, self.roddier_params)
+        self.assertIn('mismo tamaño', result['error'])
 
     def test_worker_with_nan_images(self):
-        """Test de worker con imágenes que contienen NaN."""
-        # NOTA: Este test se omite porque requiere un event loop de Qt corriendo
-        self.skipTest("Requiere event loop de Qt activo")
+        self.intra_image[0, 0] = np.nan
+        result = self.run_worker(self.telescope_params, self.roddier_params)
+        self.assertIn('no finitos', result['error'])
 
     def test_worker_parameters_extraction(self):
         """Test de extracción correcta de parámetros."""
@@ -169,8 +181,9 @@ class TestRoddierWorkerThread(unittest.TestCase):
 
     def test_worker_default_parameters(self):
         """Test con parámetros por defecto cuando no se proporcionan."""
-        # NOTA: Este test se omite porque requiere un event loop de Qt corriendo
-        self.skipTest("Requiere event loop de Qt activo")
+        result = self.run_worker({}, {})
+        self.assertEqual(result['wavelength_nm'], 555)
+        self.assertEqual(len(result['zernike_coeffs']), 23)
 
 
 if __name__ == '__main__':

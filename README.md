@@ -6,6 +6,18 @@
 
 **PyRoddier** es una aplicación de escritorio desarrollada para el análisis de aberraciones ópticas en telescopios mediante el **Test de Roddier**. Este software forma parte del **Trabajo de Fin de Máster del Máster de Astrofísica** desarrollado en colaboración con el **Instituto de Astrofísica de Andalucía (IAA-CSIC)**.
 
+**Autor: Adrián Hernández Padrón** · [Cita académica](CITATION.cff) · [Memoria técnica](docs/memoria.md) · [Resultados numéricos](docs/resultados)
+
+### PyRoddier Desktop 1.1.0
+
+[Descargar la versión 1.1.0](https://github.com/Adrihp06/PyRoddier/releases/tag/v1.1.0) · [Instalar y compilar](desktop/README.md) · [Verificación de PSF e interferograma](docs/optica.md)
+
+La interfaz Tauri + React abre FITS y OPD, reconstruye el frente de onda y compara los 22 coeficientes con un TXT de WinRoddier. No requiere Wine. El motor local de Fourier iterativo es independiente. La opción **PSF WinRoddier (+Z4)** reproduce la convención del programa original. Desmárcala para simular solo el frente activo. El color de pantalla no sustituye a los valores en el NPZ.
+
+Qt sigue disponible desde el código fuente para los motores alternativos. Las instrucciones históricas de Qt y del TFM que siguen no describen el instalador Desktop ni son la referencia matemática del motor iterativo: consulta la [memoria](docs/memoria.md). Para citar el software indica versión y motor.
+
+![Análisis de la pareja 0033/0017](docs/resultados/Resultados.png)
+
 ## 📋 Tabla de Contenidos
 
 - [Acerca del Proyecto](#acerca-del-proyecto)
@@ -24,6 +36,15 @@
 - [Contacto](#contacto)
 
 ## 🔭 Acerca del Proyecto
+
+**Documentación científica:** [guía del motor, ecuaciones, auditoría y reproducción](docs/motor.md).
+
+**Comparar con WinRoddier 3.0:** [motores, uso en Linux, validación y límites](docs/winroddier.md).
+El modo Wine ejecuta el programa original. **Fourier iterativo · Python** reconstruye sin Wine
+y permite comparar los 22 coeficientes con un TXT de WinRoddier desde Resultados.
+**Fourier · experimental** conserva el método anterior. [Validación y errores por modo](docs/motor.md).
+Para abrir una medición ya exportada no hace falta Wine: **Abrir OPD** o
+`python -m src.main /ruta/front.opd`.
 
 **PyRoddier** es una herramienta especializada para la caracterización de aberraciones ópticas en sistemas telescópicos mediante el análisis de imágenes intra y extra-focales. La aplicación implementa algoritmos avanzados de procesamiento de imágenes astronómicas y descomposición en polinomios de Zernike para la evaluación cuantitativa de la calidad óptica.
 
@@ -69,7 +90,7 @@ Donde:
 - **Alineación automática** de imágenes intra/extra-focales
 - **Generación de máscaras anulares** adaptativas
 - **Cálculo del frente de onda** mediante algoritmo de Roddier
-- **Descomposición en polinomios de Zernike** hasta orden 23
+- **Descomposición en polinomios de Zernike** hasta 28 términos
 - **Cálculo de RMS** del error de frente de onda
 - **Generación de PSF teórica** y análisis de interferogramas
 
@@ -103,7 +124,7 @@ Donde:
 
 ### Algoritmos Implementados
 - **Transformada de Fourier** para alineación de imágenes
-- **Polinomios de Zernike** hasta orden 23
+- **Polinomios de Zernike** hasta 28 términos
 - **Mínimos cuadrados** para ajuste de coeficientes
 - **Algoritmo de Roddier** para cálculo de frente de onda
 - **Generación de PSF** mediante transformada de Fourier
@@ -287,25 +308,21 @@ Se proporcionarán ejecutables precompilados para Windows, macOS y Linux a trav�
 ### Ejemplo de Uso Básico
 
 ```python
-# Ejemplo de uso programático de los algoritmos core
-from src.core.roddier import calculate_wavefront
-from src.core.zernike import fit_zernike, calculate_rms
+import numpy as np
+from src.core.roddier import reconstruct_modes
 from src.core.optical_preprocessing import preprocess_roddier
 
-# Preprocesar imágenes
-delta_I, mask, center, R_out, dz = preprocess_roddier(
-    intra_image, extra_image,
-    apertura=900, focal=7200, pixel_scale=15
+# Recortes de igual tamaño, extra aún sin girar. Paso efectivo en µm.
+signal, mask, center, radius, dz, intensity = preprocess_roddier(
+    intra_image, extra_image[::-1, ::-1], apertura=900, focal=7200,
+    pixel_scale=15, return_intensity=True
 )
-
-# Calcular frente de onda
-wavefront = calculate_wavefront(delta_I, mask, dz_mm=dz)
-
-# Ajustar polinomios de Zernike
-coeffs, base = fit_zernike(wavefront, mask, R_out, center, max_order=23)
-
-# Calcular RMS del error
-rms_error = calculate_rms(coeffs, exclude_piston=True)
+coeffs, base = reconstruct_modes(
+    signal, mask, wavelength_nm=555, dz_mm=dz, pixel_size_um=15,
+    center=center, radius=radius, intensity=intensity, max_order=23
+)
+wavefront = np.einsum("i,ijk->jk", coeffs, base)
+rms_error = wavefront[mask].std()
 print(f"RMS del frente de onda: {rms_error:.4f} λ")
 ```
 
@@ -350,30 +367,21 @@ PyRoddier/
 ### 1. Algoritmo de Roddier
 **Archivo**: `src/core/roddier.py`
 
-Implementa el algoritmo core para el cálculo del frente de onda a partir de imágenes desenfocadas:
+Inversión modal lineal de curvatura para planos simétricos a ±d. La entrada es
+extra girada menos intra tras restar el fondo, alinear y normalizar cada flujo
+a uno; **no** es la antigua diferencia dividida por la media local. La integral
+ponderada de gradientes conserva la señal de los bordes sin imponer un
+rectángulo periódico. El mapa se expresa en ondas con dz_mm, o sin calibrar
+si se omite. La GUI usa el tamaño de píxel físico multiplicado por el binning.
 
-```python
-def calculate_wavefront(delta_I_norm, annular_mask, dz_mm, wavelength=556):
-    """
-    Calcula el frente de onda usando el algoritmo de Roddier
-    
-    Args:
-        delta_I_norm: Diferencia normalizada de intensidades
-        annular_mask: Máscara anular de la pupila
-        dz_mm: Distancia de desenfoque en mm
-        wavelength: Longitud de onda en nm
-    
-    Returns:
-        wavefront: Frente de onda en radianes
-    """
-```
+[Validación sintética y contraste con el TFM](docs/validacion.md).
 
 ### 2. Polinomios de Zernike
 **Archivo**: `src/core/zernike.py`
 
-Implementación completa de polinomios de Zernike hasta orden 23:
+Hasta 28 términos de Noll (23 por defecto):
 
-- **Generación de base ortonormal** sobre pupila anular
+- **Normalización en disco completo** y evaluación sobre la pupila observada
 - **Ajuste por mínimos cuadrados** de coeficientes
 - **Cálculo de RMS** excluyendo término de pistón
 - **Reconstrucción del frente de onda** a partir de coeficientes

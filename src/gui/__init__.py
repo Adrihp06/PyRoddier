@@ -1,5 +1,11 @@
 from .main_window import FitsViewer
-from .dialogs.roddiertestresults import RoddierTestResultsWindow
 from .dialogs.roddiertest import RoddierTestDialog
 
-__all__ = ['FitsViewer', 'ResultsWindow', 'ImageCropDialog']
+__all__ = ['FitsViewer', 'RoddierTestResultsWindow', 'RoddierTestDialog']
+
+
+def __getattr__(name):
+    if name == 'RoddierTestResultsWindow':
+        from .dialogs.roddiertestresults import RoddierTestResultsWindow
+        return RoddierTestResultsWindow
+    raise AttributeError(name)

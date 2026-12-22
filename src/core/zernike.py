@@ -5,6 +5,34 @@ import numpy as np
 from scipy.special import factorial as fact
 
 
+# Noll: m positivo = coseno, negativo = seno; y crece con la fila FITS.
+NOLL = (
+    (0, 0), (1, 1), (1, -1), (2, 0), (2, -2), (2, 2),
+    (3, -1), (3, 1), (3, -3), (3, 3), (4, 0), (4, 2), (4, -2),
+    (4, 4), (4, -4), (5, 1), (5, -1), (5, 3), (5, -3), (5, 5),
+    (5, -5), (6, 0), (6, -2), (6, 2), (6, -4), (6, 4), (6, -6), (6, 6),
+)
+ZERN_NAMES = (
+    "Piston", "Tilt X", "Tilt Y", "Defocus", "Astigmatism 45°", "Astigmatism 0°",
+    "Coma Y", "Coma X", "Trefoil Y", "Trefoil X", "Spherical", "2nd Astig 0°",
+    "2nd Astig 45°", "Tetrafoil 0°", "Tetrafoil 22.5°", "2nd Coma X", "2nd Coma Y",
+    "2nd Trefoil X", "2nd Trefoil Y", "Pentafoil X", "Pentafoil Y", "2nd Spherical",
+    "3rd Astig 45°", "3rd Astig 0°", "2nd Tetrafoil 22.5°", "2nd Tetrafoil 0°",
+    "Hexafoil Y", "Hexafoil X",
+)
+
+
+def zernike_radial(n, m, r):
+    """Parte radial de Z(n,m) sin normalizar, para radios adimensionales."""
+    r = np.asarray(r, dtype=float)
+    radial = np.zeros_like(r)
+    m = abs(m)
+    for k in range((n - m) // 2 + 1):
+        den = fact(k) * fact((n + m) // 2 - k) * fact((n - m) // 2 - k)
+        radial += (-1)**k * fact(n-k) / den * r**(n-2*k)
+    return radial
+
+
 def zernike_polynomials(shape, mask, R_out, center, max_terms=23):
     """
     Genera la base de polinomios de Zernike ortonormalizados según el índice de Noll.
@@ -22,7 +50,7 @@ def zernike_polynomials(shape, mask, R_out, center, max_terms=23):
             para m≠0, sqrt(n+1) para m=0.
     """
     y, x = np.indices(shape)
-    cy, cx = center
+    cx, cy = center
     x = x - cx
     y = y - cy
     r = np.sqrt(x**2 + y**2)
@@ -32,65 +60,25 @@ def zernike_polynomials(shape, mask, R_out, center, max_terms=23):
     r[mask == 0] = 0
     theta[mask == 0] = 0
 
-    def R(n, m, r):
-        Rnm = np.zeros_like(r)
-        for k in range((n - abs(m)) // 2 + 1):
-            num = (-1) ** k * fact(n - k)
-            den = fact(k) * fact((n + abs(m)) // 2 - k) * fact((n - abs(m)) // 2 - k)
-            Rnm += num / den * r ** (n - 2 * k)
-        return Rnm
-
     def Z(n, m, r, theta):
+        radial = zernike_radial(n, m, r)
         if m == 0:
-            return R(n, 0, r)
-        elif m > 0:
-            return R(n, m, r) * np.cos(m * theta)
-        else:
-            return R(n, -m, r) * np.sin(-m * theta)
+            return radial
+        return radial * (np.cos(m * theta) if m > 0 else np.sin(-m * theta))
 
-    # Orden de Noll
-    noll_indices = [
-        (0, 0),  # j=1
-        (1, -1),  # j=2
-        (1, 1),  # j=3
-        (2, -2),  # j=4
-        (2, 0),  # j=5
-        (2, 2),  # j=6
-        (3, -3),  # j=7
-        (3, -1),  # j=8
-        (3, 1),  # j=9
-        (3, 3),  # j=10
-        (4, -4),  # j=11
-        (4, -2),  # j=12
-        (4, 0),  # j=13
-        (4, 2),  # j=14
-        (4, 4),  # j=15
-        (5, -5),  # j=16
-        (5, -3),  # j=17
-        (5, -1),  # j=18
-        (5, 1),  # j=19
-        (5, 3),  # j=20
-        (5, 5),  # j=21
-        (6, -6),  # j=22
-        (6, -4),  # j=23
-        (6, -2),  # j=24
-        (6, 0),  # j=25
-        (6, 2),  # j=26
-        (6, 4),  # j=27
-        (6, 6),  # j=28
-    ]
+    if not 1 <= max_terms <= len(NOLL):
+        raise ValueError(f"Se admiten de 1 a {len(NOLL)} términos de Noll")
 
     base = []
-    for idx, (n, m) in enumerate(noll_indices[:max_terms]):
+    for n, m in NOLL[:max_terms]:
         Znm = Z(n, m, r, theta)
 
-        # Normalización analítica (como hace WinRoddier)
+        # Normalización de Noll en disco completo, no en anillo.
         norm_factor = np.sqrt(2 * (n + 1)) if m != 0 else np.sqrt(n + 1)
         Znm *= norm_factor
 
         # Aplicar máscara para limitar el dominio
         Znm *= mask
-        # Znm /= np.sqrt(np.sum(Znm**2 * mask))
         base.append(Znm)
 
     return np.array(base)
@@ -103,7 +91,7 @@ def fit_zernike(wavefront, mask, R_out, center, max_order=23):
         wavefront: array 2D con el frente de onda en longitudes de onda (λ)
         mask: array 2D con la máscara binaria de la pupila (valores 0 o 1)
         R_out: radio exterior de la pupila en píxeles
-        center: centro de la pupila (y, x) en píxeles
+        center: centro de la pupila (x, y) en píxeles
         max_order: orden máximo de los polinomios de Zernike (por defecto 23)
 
     Returns:
@@ -185,27 +173,11 @@ def fit_zernike(wavefront, mask, R_out, center, max_order=23):
 
 
 def calculate_rms(coefficients, exclude_piston=True):
+    """RMS modal en disco completo con base ortonormal de Noll, en ondas.
+
+    Para pupilas obstruidas usar la desviación espacial del mapa en la máscara.
     """
-    Calcula el RMS de los coeficientes de Zernike
-
-    Args:
-        coefficients: array de coeficientes de Zernike en longitudes de onda (λ)
-        exclude_piston: si True, excluye el término de pistón (Z1) del cálculo
-
-    Returns:
-        float: valor RMS de los coeficientes en longitudes de onda (λ)
-
-    Nota:
-        El RMS se calcula como: RMS = sqrt(mean(coeffs²))
-        Las unidades del resultado son las mismas que las de los coeficientes de entrada.
-    """
-    if exclude_piston and len(coefficients) > 1:
-        # Excluir el primer coeficiente (pistón)
-        coeffs_for_rms = coefficients[1:]
-    else:
-        coeffs_for_rms = coefficients
-
-    return np.sqrt(np.mean(coeffs_for_rms**2))
+    return np.linalg.norm(np.asarray(coefficients)[int(exclude_piston):])
 
 
 def calculate_ptv(wavefront, mask):

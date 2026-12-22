@@ -3,7 +3,6 @@
 
 from astropy.io import fits
 import numpy as np
-from scipy.ndimage import center_of_mass
 
 
 def find_center(img, threshold=0.1):
@@ -20,27 +19,26 @@ def find_center(img, threshold=0.1):
     Nota: Esta función normaliza la imagen y aplica un umbral antes de calcular
     el centro de masa para evitar que el ruido de fondo afecte el resultado.
     """
-    normalized = img - np.min(img)
-    if np.max(normalized) > 0:
-        normalized = normalized / np.max(normalized)
+    # Momentos por bloques: no crear dos mallas de 2048×2048 en int64.
+    low, high = float(np.min(img)), float(np.max(img))
+    rows, cols = img.shape
+    if high == low:
+        return cols // 2, rows // 2
+    total = mx = my = 0.0
+    x = np.arange(cols, dtype=float)
+    for start in range(0, rows, 128):
+        mass = np.subtract(img[start:start+128], low, dtype=float)
+        mass[mass <= threshold * (high - low)] = 0
+        by_row = mass.sum(axis=1)
+        total += by_row.sum()
+        mx += x @ mass.sum(axis=0)
+        my += np.arange(start, start+len(by_row)) @ by_row
+    return (mx / total, my / total) if total else (cols // 2, rows // 2)
 
-    mask = normalized > threshold
 
-    y_indices, x_indices = np.indices(img.shape)
-
-    total_mass = np.sum(normalized[mask])
-    if total_mass > 0:
-        com_y = np.sum(y_indices[mask] * normalized[mask]) / total_mass
-        com_x = np.sum(x_indices[mask] * normalized[mask]) / total_mass
-    else:
-        com_y, com_x = np.array(img.shape) // 2
-
-    return com_x, com_y
-
-
-def load_fits_image(path):
+def load_fits_image(path, *, native=False):
     """
-    Carga una imagen FITS y la convierte a float64.
+    Carga una imagen FITS. native conserva el tipo del sensor hasta el recorte.
 
     Parámetros:
     - path: str - Ruta al archivo FITS
@@ -53,7 +51,10 @@ def load_fits_image(path):
     - OSError: Si el archivo FITS está corrupto
     """
     with fits.open(path) as hdul:
-        return hdul[0].data.astype(np.float64)
+        data = hdul[0].data
+        if data is None or data.ndim != 2:
+            raise ValueError("Se necesita una imagen FITS bidimensional")
+        return data.copy() if native else data.astype(np.float64)
 
 
 def apply_mask(img, mask):

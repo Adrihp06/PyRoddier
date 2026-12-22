@@ -1,9 +1,10 @@
 # Copyright (c) 2025 Adrián Hernández Padrón
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
 import numpy as np
+from scipy.fft import fft2, fftshift, next_fast_len
 
 
-def calculate_psf(wavefront, pupila_mask, wavelength=556):
+def calculate_psf(wavefront, pupila_mask, wavelength=556, *, oversample=1, ideal_peak=False):
     """
     Calcula la función de dispersión de punto (PSF) a partir del frente de onda.
 
@@ -15,10 +16,12 @@ def calculate_psf(wavefront, pupila_mask, wavelength=556):
     Parámetros:
     - wavefront: array 2D - Frente de onda aberrado en unidades de longitud de onda (λ)
     - pupila_mask: array 2D - Máscara binaria de la pupila (0 o 1)
+    - oversample: factor entero de relleno con ceros (1 conserva el tamaño)
+    - ideal_peak: dividir por el pico de la misma pupila plana, no por el propio
     - wavelength: float - Longitud de onda en nanómetros (default: 556 nm, verde)
 
     Retorna:
-    - PSF: array 2D - Función de dispersión de punto normalizada (máximo = 1.0)
+    - PSF: array 2D - Función de dispersión de punto normalizada (por defecto máximo = 1.0)
     - PSF_log: array 2D - PSF en escala logarítmica (log10), útil para visualización
 
     Raises:
@@ -27,11 +30,11 @@ def calculate_psf(wavefront, pupila_mask, wavelength=556):
 
     Nota física:
     - El frente de onda se asume en unidades de λ (longitudes de onda)
-    - La conversión a fase: φ = 2π × (wavefront / λ) × (2π / λ_nm)
+    - La conversión a fase: φ = 2π × wavefront (ya expresado en ondas)
     - El factor 1e-8 en PSF_log evita log(0)
     """
     # Validaciones
-    if wavelength <= 0:
+    if not np.isfinite(wavelength) or wavelength <= 0:
         raise ValueError(f"wavelength debe ser positivo, recibido: {wavelength}")
 
     if not np.all(np.isfinite(wavefront)):
@@ -45,23 +48,17 @@ def calculate_psf(wavefront, pupila_mask, wavelength=556):
             f"Las dimensiones no coinciden: wavefront {wavefront.shape} vs pupila_mask {pupila_mask.shape}"
         )
 
-    # Cálculo del PSF
-    wavelength_conversion_factor = 2 * np.pi / wavelength
-    fase_W = 2 * np.pi * wavefront * wavelength_conversion_factor
-    pupil_function = pupila_mask * np.exp(1j * fase_W)
-
-    # Transformada de Fourier para obtener campo eléctrico en el plano focal
-    E_focal = np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(pupil_function)))
-
-    # Intensidad (PSF)
-    PSF = np.abs(E_focal) ** 2
-
-    # Validar que PSF no es cero
-    if np.max(PSF) == 0:
+    if wavefront.ndim != 2 or not isinstance(oversample, int) or oversample < 1:
+        raise ValueError("Se requiere una matriz 2D y sobremuestreo entero positivo")
+    shape = (wavefront.shape if oversample == 1 else
+             (next_fast_len(max(wavefront.shape)*oversample),)*2)
+    # Desplazar la pupila solo cambia la fase del campo focal, no su intensidad.
+    pupil = pupila_mask * np.exp(2j*np.pi*wavefront)
+    PSF = fftshift(np.abs(fft2(pupil, s=shape))**2)
+    peak = float(np.sum(pupila_mask))**2 if ideal_peak else PSF.max()
+    if peak == 0:
         raise ValueError("PSF calculado es cero, verificar entradas")
-
-    # Normalizar
-    PSF /= PSF.max()
+    PSF /= peak
 
     # Escala logarítmica para visualización
     PSF_log = np.log10(PSF + 1e-8)

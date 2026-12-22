@@ -67,9 +67,12 @@ class TestPSFCalculations(unittest.TestCase):
             self.assertEqual(psf.shape, (self.size, self.size))
             self.assertAlmostEqual(psf.max(), 1.0, places=6)
         
-        # Different wavelengths should produce different PSFs
-        self.assertFalse(np.array_equal(psf_results[0], psf_results[1]))
-        self.assertFalse(np.array_equal(psf_results[1], psf_results[2]))
+        # Fixed phase in waves: identical PSF on the normalized FFT grid.
+        np.testing.assert_allclose(psf_results[0], psf_results[1])
+        np.testing.assert_allclose(psf_results[1], psf_results[2])
+        # Fixed optical path: the phase in waves changes.
+        other, _ = calculate_psf(self.aberrated_wavefront * 400/800, self.pupil_mask, 800)
+        self.assertFalse(np.allclose(psf_results[0], other))
 
     def test_calculate_psf_edge_cases(self):
         """Test PSF calculation edge cases"""

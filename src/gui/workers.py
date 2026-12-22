@@ -8,9 +8,6 @@ Handles background processing to prevent GUI freezing.
 
 from PyQt5.QtCore import QThread, pyqtSignal
 import numpy as np
-from src.core.roddier import calculate_wavefront
-from src.core.zernike import fit_zernike
-from src.core.optical_preprocessing import preprocess_roddier
 
 
 class RoddierWorkerThread(QThread):
@@ -54,10 +51,58 @@ class RoddierWorkerThread(QThread):
             apertura = self.telescope_params.get('apertura', 900.0)
             focal = self.telescope_params.get('focal', 7200.0)
             pixel_scale = self.telescope_params.get('tamano_pixel', 15.0)
+            binning = str(self.telescope_params.get('binning', '1x1')).lower().split('x')
+            if len(binning) == 1:
+                binning *= 2
+            if len(binning) != 2 or int(binning[0]) != int(binning[1]) or int(binning[0]) < 1:
+                raise ValueError("Se requiere binning cuadrado, por ejemplo 2x2")
+            pixel_scale *= int(binning[0])
             max_order = self.roddier_params.get('max_order', 23)
             threshold = self.roddier_params.get('threshold', 0.5)
             wavelength_nm = self.roddier_params.get('wavelength_nm', 555)  # Por defecto 555nm (luz verde)
 
+            engine = self.roddier_params.get('engine', 'modal')
+            if engine == 'wine':
+                from pathlib import Path
+                from tempfile import TemporaryDirectory
+                from src.core.wine_reference import run_original
+                self.status.emit('WinRoddier 3.0 · reconstrucción y exportación con Wine…')
+                self.progress.emit(10)
+                with TemporaryDirectory() as output:
+                    data = run_original(self.roddier_params['executable'],
+                                        self.roddier_params['intra'], self.roddier_params['extra'],
+                                        apertura, focal, pixel_scale, output,
+                                        cancelled=lambda: not self._is_running)
+                    data["reference_files"] = {p.name: p.read_bytes() for p in Path(output).iterdir()}
+                if self._is_running:
+                    self.progress.emit(100)
+                    self.finished.emit(data)
+                return
+            if engine == 'iterative':
+                from src.core.iterative import reconstruct_iterative
+                self.status.emit('Fourier iterativo · extracción y compensación óptica…')
+                data = reconstruct_iterative(
+                    self.cropped_intra, self.cropped_extra, apertura, focal, pixel_scale,
+                    wavelength_nm, cancelled=lambda: not self._is_running, progress=self.progress.emit)
+                if self._is_running:
+                    self.progress.emit(100)
+                    self.finished.emit(data)
+                return
+            if engine == 'fourier':
+                from src.core.fourier import reconstruct_fourier
+                self.status.emit('Resolviendo el laplaciano sobre la pupila…')
+                self.progress.emit(10)
+                data = reconstruct_fourier(self.cropped_intra, self.cropped_extra, apertura,
+                                           focal, pixel_scale, threshold, wavelength_nm,
+                                           levels_adu=self.roddier_params.get("levels_adu"),
+                                           chords=self.roddier_params.get("chords", False))
+                if self._is_running:
+                    self.progress.emit(100)
+                    self.finished.emit(data)
+                return
+
+            from src.core.roddier import reconstruct_modes
+            from src.core.optical_preprocessing import preprocess_roddier
             # Stage 1: Preprocessing (0-30%)
             self.status.emit("Preprocesando imágenes...")
             self.progress.emit(5)
@@ -65,13 +110,13 @@ class RoddierWorkerThread(QThread):
             if not self._is_running:
                 return
 
-            delta_I_norm, annular_mask, center, R_out, dz_mm = preprocess_roddier(
+            delta_I_norm, annular_mask, center, R_out, dz_mm, img_avg = preprocess_roddier(
                 self.cropped_intra,
                 self.cropped_extra,
                 apertura=apertura,
                 focal=focal,
                 pixel_scale=pixel_scale,
-                threshold=threshold
+                threshold=threshold, return_intensity=True
             )
 
             self.progress.emit(30)
@@ -85,37 +130,21 @@ class RoddierWorkerThread(QThread):
                 self.error.emit("No se encontraron píxeles válidos en la máscara anular.")
                 return
 
-            # Stage 2: Wavefront calculation (30-50%)
+            # Stage 2: Modal reconstruction (30-90%)
             self.status.emit("Calculando frente de onda...")
             self.progress.emit(35)
 
             if not self._is_running:
                 return
 
-            wavefront = calculate_wavefront(
-                delta_I_norm,
-                annular_mask,
-                wavelength_nm=wavelength_nm,
-                dz_mm=dz_mm
+            zernike_coeffs, zernike_base = reconstruct_modes(
+                delta_I_norm, annular_mask, wavelength_nm, dz_mm,
+                pixel_size_um=pixel_scale, center=center, radius=R_out,
+                intensity=img_avg, max_order=max_order,
             )
-
-            self.progress.emit(50)
-
-            # Validate wavefront
-            if not np.any(np.isfinite(wavefront)):
-                self.error.emit("Error en el cálculo del frente de onda.")
-                return
-
-            # Stage 3: Zernike fitting (50-90%)
-            self.status.emit("Ajustando polinomios de Zernike...")
-            self.progress.emit(55)
-
-            if not self._is_running:
-                return
-
-            zernike_coeffs, zernike_base = fit_zernike(
-                wavefront, annular_mask, R_out, center, max_order
-            )
+            wavefront = np.einsum('i,ijk->jk', zernike_coeffs, zernike_base)
+            if not np.all(np.isfinite(wavefront)):
+                raise ValueError("Frente de onda no finito")
 
             self.progress.emit(90)
 
@@ -124,15 +153,12 @@ class RoddierWorkerThread(QThread):
                 self.error.emit("Error en el ajuste de coeficientes de Zernike.")
                 return
 
-            # Stage 4: Finalization (90-100%)
+            # Stage 3: Finalization (90-100%)
             self.status.emit("Finalizando...")
             self.progress.emit(95)
 
             if not self._is_running:
                 return
-
-            # Calculate average image
-            img_avg = 0.5 * (self.cropped_intra + self.cropped_extra)
 
             # Prepare results
             results = {
@@ -153,6 +179,9 @@ class RoddierWorkerThread(QThread):
             # Emit finished signal with results
             self.finished.emit(results)
 
+        except InterruptedError:
+            if self._is_running:
+                self.error.emit("Cálculo interrumpido")
         except Exception as e:
             error_msg = f"Error durante el cálculo: {str(e)}"
             self.error.emit(error_msg)
@@ -162,5 +191,4 @@ class RoddierWorkerThread(QThread):
     def stop(self):
         """Stop the worker thread gracefully."""
         self._is_running = False
-        self.quit()
-        self.wait()
+        self.requestInterruption()

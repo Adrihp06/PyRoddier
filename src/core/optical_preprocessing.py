@@ -1,6 +1,6 @@
-from scipy.signal import fftconvolve
-from scipy.ndimage import  shift
-from src.common.utils import apply_mask, find_center
+from scipy.fft import irfft2, next_fast_len, rfft2
+from scipy.ndimage import shift
+from src.common.utils import find_center
 import numpy as np
 
 def align_images(intra_img, extra_img):
@@ -20,10 +20,26 @@ def align_images(intra_img, extra_img):
 
     Nota: Usa interpolación cúbica (order=3) para el desplazamiento subpíxel.
     """
-    corr = fftconvolve(intra_img, extra_img[::-1, ::-1], mode='same')
+    # Linear cross-correlation with the same crop as fftconvolve(..., 'same').
+    # Import the FFT module alone, not the complete signal processing package.
+    height, width = intra_img.shape
+    shape = (next_fast_len(2*height-1), next_fast_len(2*width-1))
+    spectra = rfft2(intra_img, shape) * rfft2(extra_img[::-1, ::-1], shape)
+    full = irfft2(spectra, shape)
+    top, left = (height-1)//2, (width-1)//2
+    corr = full[top:top+height, left:left+width]
     max_corr_pos = np.array(np.unravel_index(np.argmax(corr), corr.shape))
     center = np.array(intra_img.shape) // 2
-    shift_values = center - max_corr_pos
+    # El pico ya mide la corrección que se debe aplicar a extra.
+    shift_values = (max_corr_pos - center).astype(float)
+    for axis, pos in enumerate(max_corr_pos):
+        if 0 < pos < corr.shape[axis] - 1:
+            line = corr[:, max_corr_pos[1]] if axis == 0 else corr[max_corr_pos[0]]
+            left, peak, right = line[pos-1:pos+2]
+            curvature = left - 2 * peak + right
+            if curvature < 0:
+                shift_values[axis] += (left - right) / (2 * curvature)
+    shift_values[np.abs(shift_values) < 1e-8] = 0
     extra_aligned = shift(extra_img, shift_values, order=3, mode='constant', cval=0)
 
     return extra_aligned, shift_values
@@ -76,8 +92,7 @@ def estimate_radii(img, cx, cy, threshold=0.5):
     """
     Estima los radios interior y exterior de la pupila anular a partir de una imagen.
 
-    Calcula los radios del anillo de la pupila encontrando los píxeles que superan
-    un umbral de intensidad relativo.
+    Interpola los cruces de umbral del perfil radial de intensidad media.
 
     Parámetros:
     - img: array 2D - Imagen de la pupila
@@ -91,14 +106,21 @@ def estimate_radii(img, cx, cy, threshold=0.5):
 
     Nota: Útil para telescopios con obstrucción central (diseño Cassegrain, etc.)
     """
-    max_val = img.max()
-    mask = img > (threshold * max_val)
+    # Promediar en azimut reduce la influencia de extremos locales.
     y, x = np.indices(img.shape)
-    r = np.sqrt((x - cx)**2 + (y - cy)**2)
-    r_vals = r[mask]
-    R_out = np.max(r_vals)
-    R_in = np.min(r_vals)
-    return R_out, R_in
+    bins = np.rint(np.hypot(x - cx, y - cy)).astype(int).ravel()
+    counts = np.bincount(bins)
+    profile = np.bincount(bins, img.ravel()) / np.maximum(counts, 1)
+    above = np.flatnonzero(profile > threshold * profile.max())
+    if not above.size:
+        raise ValueError("No se detectó una pupila")
+    lo, hi = above[0], above[-1]
+    level = threshold * profile.max()
+    inner = 0.0 if lo == 0 else lo - (profile[lo] - level) / (profile[lo] - profile[lo-1])
+    outer = float(hi)
+    if hi + 1 < len(profile):
+        outer += (profile[hi] - level) / (profile[hi] - profile[hi+1])
+    return outer, inner
 
 
 def estimate_defocus_mm(r_px, pixel_size_um, focal_length_mm, aperture_mm):
@@ -120,7 +142,7 @@ def estimate_defocus_mm(r_px, pixel_size_um, focal_length_mm, aperture_mm):
     return dz_mm
 
 def preprocess_roddier(intra_image, extra_image, apertura=900, focal=7200,
-                          pixel_scale=15, threshold=0.5):
+                          pixel_scale=15, threshold=0.5, *, return_intensity=False):
     """
     Preprocesa las imágenes intra y extra-focales para el análisis de Roddier.
     
@@ -133,7 +155,8 @@ def preprocess_roddier(intra_image, extra_image, apertura=900, focal=7200,
         threshold: Umbral para estimación de radios
     
     Returns:
-        tuple: (delta_I_norm, annular_mask, center, R_out, dz_mm)
+        Diferencia de flujos normalizados, máscara, (x,y), radio y dz en mm.
+        return_intensity añade la intensidad media para la inversión ponderada.
     """
     # Validar entradas
     if intra_image is None or extra_image is None:
@@ -142,7 +165,7 @@ def preprocess_roddier(intra_image, extra_image, apertura=900, focal=7200,
     if intra_image.shape != extra_image.shape:
         raise ValueError(f"Las imágenes deben tener el mismo tamaño: {intra_image.shape} vs {extra_image.shape}")
     
-    if apertura <= 0 or focal <= 0 or pixel_scale <= 0:
+    if not np.isfinite([apertura, focal, pixel_scale]).all() or min(apertura, focal, pixel_scale) <= 0:
         raise ValueError("Los parámetros del telescopio deben ser positivos")
     
     if not (0 < threshold < 1):
@@ -151,60 +174,40 @@ def preprocess_roddier(intra_image, extra_image, apertura=900, focal=7200,
     if not (np.all(np.isfinite(intra_image)) and np.all(np.isfinite(extra_image))):
         raise ValueError("Las imágenes contienen valores no finitos")
 
-    try:
-        extra_aligned, _ = align_images(intra_image, extra_image)
-        intra_aligned = intra_image
-        
-        # Normalizar imágenes entre 0 y 1 (ambas con los mismos límites)
-        img_avg = 0.5 * (intra_aligned + extra_aligned)
-        
-        # Verificar que la imagen promedio es válida
-        if not np.any(img_avg > 0):
-            raise ValueError("La imagen promedio no contiene valores positivos")
-        
-        cx, cy = find_center(img_avg)
-        
-        # Validar centro
-        if not (0 <= cx < img_avg.shape[1] and 0 <= cy < img_avg.shape[0]):
-            raise ValueError(f"Centro calculado ({cx}, {cy}) está fuera de los límites de la imagen")
-        
-        R_out, R_in = estimate_radii(img_avg, cx, cy, threshold=threshold)
-        
-        # Validar radios
-        if R_out <= 0 or R_in < 0 or R_in >= R_out:
-            raise ValueError(f"Radios inválidos: R_in={R_in}, R_out={R_out}")
-        
-        # Verificar que los radios están dentro de la imagen
-        max_radius = min(cx, cy, img_avg.shape[1] - cx, img_avg.shape[0] - cy)
-        if R_out > max_radius:
-            raise ValueError(f"Radio exterior {R_out} es mayor que el máximo posible {max_radius}")
-        
-        dz_mm = estimate_defocus_mm(R_out, pixel_scale, focal, apertura)
-        
-        # Validar defocus
-        if dz_mm <= 0 or not np.isfinite(dz_mm):
-            raise ValueError(f"Distancia de defocus inválida: {dz_mm}")
-        
-        annular_mask = generate_perfect_annular_mask(cx, cy, R_in, R_out, intra_image)
-        
-        # Verificar que la máscara tiene píxeles válidos
-        if not np.any(annular_mask):
-            raise ValueError("La máscara anular está vacía")
-        
-        intra_masked = apply_mask(intra_aligned, annular_mask)
-        extra_masked = apply_mask(extra_aligned, annular_mask)
-        delta_I = extra_masked.astype(np.float64) - intra_masked.astype(np.float64)
-        I0 = 0.5 * (extra_masked + intra_masked)
-        delta_I_norm = np.divide(delta_I, I0, out=np.zeros_like(delta_I), where=I0 != 0)
-        
-        # Verificar resultado final
-        if not np.all(np.isfinite(delta_I_norm)):
-            raise ValueError("El resultado delta_I_norm contiene valores no finitos")
+    def subtract_sky(image):
+        data = np.asarray(image, dtype=float)
+        sky = np.median(np.concatenate((data[0], data[-1], data[1:-1, 0], data[1:-1, -1])))
+        return np.maximum(data - sky, 0)
 
-        return delta_I_norm, annular_mask, (cx, cy), R_out, dz_mm
-    
-    except Exception as e:
-        if isinstance(e, ValueError):
-            raise
-        else:
-            raise ValueError(f"Error inesperado en preprocesamiento: {e}")
+    intra = subtract_sky(intra_image)
+    extra = subtract_sky(extra_image)
+    if min(intra.sum(), extra.sum()) <= 0:
+        raise ValueError("No hay flujo positivo sobre el fondo")
+    aligned, _ = align_images(intra, extra)
+    aligned = np.maximum(aligned, 0)
+    if not aligned.sum():
+        raise ValueError("No hay flujo tras alinear")
+    avg = (intra / intra.sum() + aligned / aligned.sum()) / 2
+    cx, cy = find_center(avg)
+    radius, inner = estimate_radii(avg, cx, cy, threshold)
+    if not 0 <= inner < radius <= min(cx, cy, avg.shape[1]-cx, avg.shape[0]-cy):
+        raise ValueError("Pupila inválida o recortada; amplíe el recorte")
+    mask = generate_perfect_annular_mask(cx, cy, inner, radius, avg)
+    if not mask.any():
+        raise ValueError("La máscara anular está vacía")
+
+    # Conservar el flujo desplazado en ambos bordes, no dividir por píxeles
+    # casi negros. El margen abarca pequeños desplazamientos y desenfoque.
+    margin = max(3, 0.15 * radius)
+    support = generate_perfect_annular_mask(cx, cy, inner-margin, radius+margin, avg)
+    intra *= support
+    aligned *= support
+    if min(intra.sum(), aligned.sum()) <= 0:
+        raise ValueError("Sin flujo en la pupila")
+    intra /= intra.sum()
+    aligned /= aligned.sum()
+    dz = estimate_defocus_mm(radius, pixel_scale, focal, apertura)
+    result = (aligned - intra, mask, (cx, cy), radius, dz)
+    if return_intensity:
+        return (*result, (aligned + intra) / 2)
+    return result

@@ -2,58 +2,24 @@ import numpy as np
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QCheckBox, QScrollArea,
                              QWidget, QHBoxLayout, QPushButton, QFileDialog, QInputDialog, QMessageBox, QLabel)
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QPalette
+from src.gui.theme import THEME, style_plot
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
-import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
 from src.core.interferometry import calculate_interferogram
 from src.core.psf import calculate_psf
-from src.core.zernike import calculate_rms, calculate_ptv
+from src.core.zernike import ZERN_NAMES, calculate_ptv
 import os
 import json
-
-ZERN_NAMES = [
-    "Piston",                      # j=1   (0, 0)
-    "Tilt X",                     # j=2   (1, -1)
-    "Tilt Y",                     # j=3   (1, 1)
-    "Astigmatism 45°",            # j=4   (2, -2)
-    "Defocus",                    # j=5   (2, 0)
-    "Astigmatism 0°",             # j=6   (2, 2)
-    "Trefoil X",                  # j=7   (3, -3)
-    "Coma X",                     # j=8   (3, -1)
-    "Coma Y",                     # j=9   (3, 1)
-    "Trefoil Y",                  # j=10  (3, 3)
-    "Tetrafoil X",                # j=11  (4, -4)
-    "Secondary Astigmatism 45°",  # j=12  (4, -2)
-    "Secondary Spherical",        # j=13  (4, 0)
-    "Secondary Astigmatism 0°",   # j=14  (4, 2)
-    "Tetrafoil Y",                # j=15  (4, 4)
-    "Pentafoil X",                # j=16  (5, -5)
-    "Secondary Trefoil X",        # j=17  (5, -3)
-    "Secondary Coma X",           # j=18  (5, -1)
-    "Secondary Coma Y",           # j=19  (5, 1)
-    "Secondary Trefoil Y",        # j=20  (5, 3)
-    "Pentafoil Y",                # j=21  (5, 5)
-    "Hexafoil X",
-    "Orden superior"
-]
-
 
 class RoddierTestResultsWindow(QDialog):
     def __init__(self, title, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(False)
-        self.setMinimumSize(1600, 800)
-        
-        # Obtener el tamaño de la pantalla y establecer máximo al 70%
-        from PyQt5.QtWidgets import QDesktopWidget
-        screen = QDesktopWidget().screenGeometry()
-        max_width = int(screen.width() * 0.7)
-        max_height = int(screen.height() * 0.7)
-        
-        # Establecer tamaño máximo
-        self.setMaximumSize(max_width, max_height)
+        self.setStyleSheet(THEME)
+        self.resize(1240, 820)
+        self.setMinimumSize(760, 550)
 
         self.zernike_coeffs = None
         self.zernike_base = None
@@ -62,6 +28,8 @@ class RoddierTestResultsWindow(QDialog):
         self.interferogram_params = None
         self.telescope_params = None
         self.img_avg = None
+        self.reference_files = {}
+        self.extraction = None
         self.wavelength_nm = 555  # Por defecto
         self.wavefront = None  # Para calcular PTV
 
@@ -75,46 +43,64 @@ class RoddierTestResultsWindow(QDialog):
         # Layout principal
         layout = QVBoxLayout(self)
 
+        layout.setContentsMargins(18, 12, 18, 14)
+        layout.setSpacing(12)
+        top = QHBoxLayout()
+        self.source_label = QLabel()
+        self.source_label.setObjectName('metric')
+        top.addWidget(self.source_label)
+        top.addStretch()
+        layout.addLayout(top)
         # Layout para los gráficos
         plots_layout = QHBoxLayout()
-        layout.addLayout(plots_layout)
+        layout.addLayout(plots_layout, 6)
 
-        # Contenedor para el frente de onda
-        wavefront_group = QWidget()
-        wavefront_layout = QVBoxLayout(wavefront_group)
-        self.wavefront_fig = Figure(figsize=(5, 5), dpi=100)
-        self.wavefront_ax = self.wavefront_fig.add_subplot(111)
-        self.wavefront_canvas = FigureCanvas(self.wavefront_fig)
-        wavefront_layout.addWidget(self.wavefront_canvas)
-        plots_layout.addWidget(wavefront_group)
-
-        # Contenedor para el interferograma
-        interferogram_group = QWidget()
-        interferogram_layout = QVBoxLayout(interferogram_group)
-        self.interferogram_fig = Figure(figsize=(5, 5), dpi=100)
-        self.interferogram_ax = self.interferogram_fig.add_subplot(111)
-        self.interferogram_canvas = FigureCanvas(self.interferogram_fig)
-        interferogram_layout.addWidget(self.interferogram_canvas)
-        plots_layout.addWidget(interferogram_group)
-
-        # Contenedor para la PSF
-        psf_group = QWidget()
-        psf_layout = QVBoxLayout(psf_group)
-        self.psf_fig = Figure(figsize=(5, 5), dpi=100)
-        self.psf_ax = self.psf_fig.add_subplot(111)
-        self.psf_canvas = FigureCanvas(self.psf_fig)
+        # Equal image boxes; reserve identical margins even without a color scale.
+        for key, title in (("wavefront", "Frente de onda · λ"),
+                           ("interferogram", "Interferograma"),
+                           ("psf", "PSF · dB respecto al ideal")):
+            fig = Figure(figsize=(4, 4), dpi=100)
+            heading = fig.text(.5, .94, title, ha="center", va="center", color="#e6edf7", size=11)
+            if key == "psf":
+                self.psf_heading = heading
+            ax = fig.add_axes((.11, .13, .72, .72))
+            canvas = FigureCanvas(fig)
+            setattr(self, key+"_fig", fig)
+            setattr(self, key+"_ax", ax)
+            setattr(self, key+"_canvas", canvas)
+            plots_layout.addWidget(canvas, 1)
         self.psf_canvas.mpl_connect('scroll_event', self._on_psf_scroll)
-        psf_layout.addWidget(self.psf_canvas)
-        plots_layout.addWidget(psf_group)
+        self.psf_canvas.setToolTip("Rueda para acercar o alejar · coordenadas en λ/D")
+        self.psf_reference = QCheckBox("PSF WinRoddier (+Z4)")
+        self.psf_reference.setToolTip("Suma una vez más el Z4 ajustado solo para la PSF, incluso si ya está activo.")
+        self.psf_reference.toggled.connect(self._change_focal_model)
+        self.psf_ideal = QCheckBox("PSF ideal")
+        self.psf_ideal.setToolTip("Frente plano con la misma máscara y la misma escala")
+        self.psf_ideal.toggled.connect(self._display_psf)
+        self.psf_peak = QLabel()
+        self.psf_peak.setObjectName("muted")
+        self.fringe_label = QLabel()
+        self.fringe_label.setObjectName("muted")
+        self.reset_modes = QPushButton("Restaurar modos")
+        self.reset_modes.clicked.connect(self._restore_modes)
+        tools = QHBoxLayout()
+        tools.addWidget(self.reset_modes)
+        tools.addStretch()
+        tools.addWidget(self.fringe_label)
+        tools.addStretch()
+        tools.addWidget(self.psf_peak)
+        tools.addWidget(self.psf_reference)
+        tools.addWidget(self.psf_ideal)
+        layout.addLayout(tools)
 
         # Layout para la parte inferior (Zernike modes y histograma)
         bottom_layout = QHBoxLayout()
-        layout.addLayout(bottom_layout)
+        layout.addLayout(bottom_layout, 5)
 
         # Contenedor para los modos de Zernike (izquierda)
         zernike_container = QWidget()
         zernike_layout = QVBoxLayout(zernike_container)
-        bottom_layout.addWidget(zernike_container, stretch=1)
+        bottom_layout.addWidget(zernike_container, stretch=4)
 
         # Botones para marcar/desmarcar todos los modos
         select_buttons_layout = QHBoxLayout()
@@ -136,18 +122,16 @@ class RoddierTestResultsWindow(QDialog):
         
         # Etiqueta para mostrar el RMS
         self.rms_label = QLabel()
-        self.rms_label.setStyleSheet("font-weight: bold; font-size: 12pt; margin: 10px;")
-        zernike_layout.addWidget(self.rms_label)
-
-        # Etiqueta para mostrar el PTV (Peak-to-Valley)
+        self.rms_label.setObjectName('metric')
+        top.addWidget(self.rms_label)
         self.ptv_label = QLabel()
-        self.ptv_label.setStyleSheet("font-weight: bold; font-size: 12pt; margin: 10px;")
-        zernike_layout.addWidget(self.ptv_label)
+        self.ptv_label.setObjectName('metric')
+        top.addWidget(self.ptv_label)
 
         # Contenedor para el histograma (derecha)
         histogram_container = QWidget()
         histogram_layout = QVBoxLayout(histogram_container)
-        bottom_layout.addWidget(histogram_container, stretch=1)
+        bottom_layout.addWidget(histogram_container, stretch=6)
 
         # Figura para el histograma
         self.histogram_fig = Figure(figsize=(5, 5), dpi=100)
@@ -158,14 +142,33 @@ class RoddierTestResultsWindow(QDialog):
         # Botones inferiores
         button_layout = QHBoxLayout()
         export_button = QPushButton("Exportar Resultados")
+        export_button.setObjectName('primary')
         export_button.clicked.connect(self.export_results)
         close_button = QPushButton("Cerrar")
         close_button.clicked.connect(self.accept)
+        self.compare_button = QPushButton("Comparar Zernike con WinRoddier…")
+        self.compare_button.clicked.connect(self.compare_zernike)
+        self.compare_button.hide()
+        button_layout.addWidget(self.compare_button)
         button_layout.addWidget(export_button)
         button_layout.addWidget(close_button)
         layout.addLayout(button_layout)
 
-    def update_plots(self, zernike_coeffs, zernike_base, annular_mask, interferogram_params, telescope_params, wavefront=None, wavelength_nm=555):
+    def update_plots(self, zernike_coeffs, zernike_base, annular_mask, interferogram_params,
+                     telescope_params, wavefront=None, wavelength_nm=555, *,
+                     engine="Modal · Noll", mode_names=None, excluded=(1,), aggregate=False,
+                     radius=None, center=None):
+        self.pupil_center = center
+        y, x = np.nonzero(annular_mask)
+        self.diameter = 2*radius if radius is not None else max(np.ptp(x), np.ptp(y), 1)
+        self._ideal_db = None
+        self.engine = engine
+        self.compare_button.setVisible(engine.startswith('Fourier') and aggregate
+                                       and len(zernike_coeffs) == 23)
+        self.mode_names = mode_names or ZERN_NAMES
+        self.aggregate = aggregate
+        self.excluded = excluded
+        self.source_label.setText(f"{engine}   /   {wavelength_nm:g} nm")
         self.zernike_coeffs = zernike_coeffs
         self.zernike_base = zernike_base
         self.annular_mask = annular_mask
@@ -174,11 +177,59 @@ class RoddierTestResultsWindow(QDialog):
         self.wavefront = wavefront
         self.wavelength_nm = wavelength_nm
 
+        can_compare = bool(aggregate and len(zernike_coeffs) == 23 and center is not None
+                           and radius is not None and 1 <= radius <= 246)
+        self.psf_reference.blockSignals(True)
+        self.psf_reference.setVisible(can_compare)
+        self.psf_reference.setChecked(can_compare)
+        self.psf_reference.blockSignals(False)
         self._create_checkboxes()
-        self._update_rms_display()
-        self._update_ptv_display()
-        self._update_wavefront_plot()
-        self._update_histogram()
+        self._on_checkbox_changed()
+        for fig in (self.wavefront_fig, self.interferogram_fig, self.psf_fig, self.histogram_fig):
+            for ax in fig.axes:
+                style_plot(fig, ax)
+            fig.canvas.draw_idle()
+
+    def compare_zernike(self):
+        from src.core.winroddier import read_coefficients
+        from PyQt5.QtWidgets import QTableWidget, QTableWidgetItem, QAbstractItemView
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Coeficientes de WinRoddier de la misma pareja', '', 'Coeficientes (*.txt);;Todos (*)')
+        if not path:
+            return
+        try:
+            original = read_coefficients(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, 'Referencia no válida', str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Zernike · PyRoddier − WinRoddier')
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel('22 modos anulares antes del filtrado. El TXT no identifica la pareja: '
+                                'comprueba que sea la misma.'))
+        table = QTableWidget(22, 7)
+        table.setHorizontalHeaderLabels(['Modo', 'Activo', 'WinRoddier (nm)', 'PyRoddier (nm)',
+                                         'Δ (nm)', '|Δ| (nm)', 'Error abs. (%)'])
+        table.verticalHeader().hide()
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        for i, ref in enumerate(original):
+            val = self.zernike_coeffs[i]*self.wavelength_nm
+            delta = val-ref
+            row = [f'Z{i+1} · {self.mode_names[i]}',
+                   'Sí' if self.zernike_checks[i].isChecked() else 'No',
+                   f'{ref:.10f}', f'{val:.10f}', f'{delta:+.6g}', f'{abs(delta):.6g}',
+                   f'{100*abs(delta/ref):.6g}' if ref else '—']
+            for j, text in enumerate(row):
+                item = QTableWidgetItem(text)
+                if j >= 2:
+                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                table.setItem(i, j, item)
+        table.resizeColumnsToContents()
+        layout.addWidget(table)
+        layout.addWidget(QLabel('Z1 es pistón. Error = 100 × |Δ| / |WinRoddier|. '
+                                'Si la referencia es cero, el porcentaje no está definido.'))
+        dialog.resize(1080, 740)
+        dialog.exec_()
 
     def _create_checkboxes(self):
         for cb in self.zernike_checks:
@@ -186,92 +237,45 @@ class RoddierTestResultsWindow(QDialog):
             cb.deleteLater()
         self.zernike_checks = []
 
-        # Limitar a máximo 23 elementos (0-22)
-        max_terms = min(len(self.zernike_coeffs), 23)
-
-        for i, coeff in enumerate(self.zernike_coeffs[:max_terms]):
-            name = ZERN_NAMES[i] if i < len(ZERN_NAMES) else f"Z{i+1}"
-            # Mostrar coeficiente en ondas (λ) - ya está en esas unidades
-            label = f"Z{i+1} – {name} ({coeff:.4f} λ)"
+        for i, coeff in enumerate(self.zernike_coeffs):
+            name = self.mode_names[i]
+            if self.aggregate and i == len(self.zernike_coeffs)-1:
+                label = name
+            else:
+                label = f"Z{i+1:02d}   {name}   ·   {coeff*self.wavelength_nm:+.2f} nm   ({coeff:.4f} λ)"
             cb = QCheckBox(label)
-            cb.setChecked(i != 0)
+            cb.setChecked(i+1 not in self.excluded)
             cb.stateChanged.connect(self._on_checkbox_changed)
-
-            magnitude = abs(coeff)
-            color = QColor("lightgray")
-            if magnitude > 0.01:
-                color = QColor("#FFCC66")
-            if magnitude > 0.05:
-                color = QColor("#FF9966")
-            if magnitude > 0.1:
-                color = QColor("#FF6666")
-
-            palette = cb.palette()
-            palette.setColor(QPalette.Base, color)
-            palette.setColor(QPalette.Window, color)
-            cb.setAutoFillBackground(True)
-            cb.setPalette(palette)
 
             self.checkbox_layout.addWidget(cb)
             self.zernike_checks.append(cb)
 
+    def _active_map(self):
+        return self._selected
+
     def _update_rms_display(self):
-        """Actualiza la etiqueta del RMS basado en aberraciones activas"""
         if self.zernike_coeffs is None or not self.zernike_checks:
             return
-        
-        # Crear array de coeficientes activos
-        active_coeffs = []
-        max_terms = min(len(self.zernike_checks), 23)
-        
-        for i in range(max_terms):
-            if self.zernike_checks[i].isChecked():
-                if i == 22:  # Último término (22) es la suma de los superiores
-                    # Sumar todos los coeficientes por encima del término 22
-                    for j in range(22, len(self.zernike_coeffs)):
-                        active_coeffs.append(self.zernike_coeffs[j])
-                else:
-                    active_coeffs.append(self.zernike_coeffs[i])
-        
-        # Calcular RMS solo de los coeficientes activos
-        if active_coeffs:
-            # Excluir pistón si está activo
-            coeffs_for_rms = active_coeffs[1:] if self.zernike_checks[0].isChecked() and len(active_coeffs) > 1 else active_coeffs
-            if coeffs_for_rms:
-                rms_value = np.sqrt(np.mean(np.array(coeffs_for_rms)**2))
-            else:
-                rms_value = 0.0
-        else:
-            rms_value = 0.0
-            
+        rms_value = np.std(self._active_map()[self.annular_mask.astype(bool)])
+
         # Convertir a otras unidades para mostrar
         wavelength_mm = self.wavelength_nm / 1e6  # nm a mm
         rms_um = rms_value * wavelength_mm * 1000  # λ a µm
         rms_nm = rms_value * wavelength_mm * 1e6   # λ a nm
 
+        self.rms_label.setToolTip(f"Sin pistón · {rms_um:.4f} µm")
         self.rms_label.setText(
-            f"RMS (sin pistón): {rms_value:.4f} λ ({rms_um:.2f} µm, {rms_nm:.1f} nm)"
+            f"RMS   {rms_nm:.2f} nm   ·   {rms_value:.4f} λ"
         )
 
     def _update_ptv_display(self):
         """Actualiza la etiqueta del PTV basado en el wavefront activo"""
-        if self.wavefront is None or self.annular_mask is None:
+        if self.annular_mask is None:
             self.ptv_label.setText("PTV: No disponible")
             return
 
         try:
-            # Reconstruir el wavefront activo basado en los checkboxes seleccionados
-            active_wavefront = np.zeros_like(self.zernike_base[0])
-
-            max_terms = min(len(self.zernike_checks), 23)
-            for i, cb in enumerate(self.zernike_checks[:max_terms]):
-                if cb.isChecked():
-                    if i == 22:  # Último término (22) es la suma de los superiores
-                        for j in range(22, len(self.zernike_coeffs)):
-                            active_wavefront += self.zernike_coeffs[j] * self.zernike_base[j]
-                    else:
-                        active_wavefront += self.zernike_coeffs[i] * self.zernike_base[i]
-
+            active_wavefront = self._active_map()
             # Calcular PTV del wavefront activo
             ptv_value = calculate_ptv(active_wavefront, self.annular_mask)
 
@@ -280,38 +284,27 @@ class RoddierTestResultsWindow(QDialog):
             ptv_um = ptv_value * wavelength_mm * 1000  # λ a µm
             ptv_nm = ptv_value * wavelength_mm * 1e6   # λ a nm
 
+            self.ptv_label.setToolTip(f"Pico-valle · {ptv_um:.4f} µm")
             self.ptv_label.setText(
-                f"PTV (Peak-to-Valley): {ptv_value:.4f} λ ({ptv_um:.2f} µm, {ptv_nm:.1f} nm)"
+                f"PV   {ptv_nm:.2f} nm   ·   {ptv_value:.4f} λ"
             )
         except Exception as e:
             self.ptv_label.setText(f"PTV: Error al calcular ({str(e)})")
 
     def _on_checkbox_changed(self):
-        """Callback cuando cambia el estado de un checkbox"""
+        """Reconstruir una sola vez para todas las métricas y gráficos."""
+        active = np.array([cb.isChecked() for cb in self.zernike_checks])
+        self._selected = np.einsum('i,ijk->jk', self.zernike_coeffs * active, self.zernike_base)
         self._update_rms_display()
         self._update_ptv_display()
         self._update_wavefront_plot()
+        self._update_histogram()
 
     def _update_wavefront_plot(self):
         if self.zernike_base is None or self.zernike_coeffs is None:
             return
 
-        active_contrib = np.zeros_like(self.zernike_base[0])
-
-        higher_order_sum = 0
-
-        # Limitar a máximo 23 elementos (0-22)
-        max_terms = min(len(self.zernike_checks), 23)
-
-        for i, cb in enumerate(self.zernike_checks[:max_terms]):
-            if cb.isChecked():
-                if i == 22:  # Último término (22) es la suma de los superiores
-                    # Sumar todos los coeficientes por encima del término 22
-                    for j in range(22, len(self.zernike_coeffs)):
-                        higher_order_sum += self.zernike_coeffs[j] * self.zernike_base[j]
-                    active_contrib += higher_order_sum
-                else:
-                    active_contrib += self.zernike_coeffs[i] * self.zernike_base[i]
+        active_contrib = self._active_map()
 
         # Aplicar máscara anular si existe
         if hasattr(self, 'annular_mask') and self.annular_mask is not None:
@@ -320,13 +313,15 @@ class RoddierTestResultsWindow(QDialog):
             # Crear un array enmascarado
             active_contrib = np.ma.masked_array(active_contrib, mask=mask)
 
-        # Rotar la imagen 180 grados antes de mostrarla
+        # Conservar la orientación de la matriz FITS en pantalla
         wavefront_for_calc = np.ma.getdata(active_contrib)  # sin máscara, sin rotación
         wavefront_for_display = np.flipud(active_contrib)   # solo para mostrar
 
-        # Crear un mapa de colores personalizado que tenga blanco para valores enmascarados
-        cmap = plt.cm.nipy_spectral
-        cmap.set_bad('white')  # Establecer el color para valores enmascarados como blanco
+        # Paleta «Fausses couleurs 1» de la documentación de WinRoddier.
+        cmap = LinearSegmentedColormap.from_list(
+            "frente", ["black", "#ff00ff", "blue", "cyan", "lime", "yellow", "red"]
+        )
+        cmap.set_bad('#121f31')
 
         # Optimización: reutilizar objetos existentes en lugar de recrear
         if self._wavefront_im is None:
@@ -335,12 +330,13 @@ class RoddierTestResultsWindow(QDialog):
             self._wavefront_im = self.wavefront_ax.imshow(
                 wavefront_for_display,
                 origin='lower',
-                cmap=cmap,
+                cmap=cmap, interpolation='nearest',
                 aspect='equal'
             )
             if self._wavefront_cbar is None:
-                self._wavefront_cbar = self.wavefront_fig.colorbar(self._wavefront_im, ax=self.wavefront_ax)
-            self.wavefront_ax.set_title("Suma de modos Zernike seleccionados")
+                self._wavefront_cbar = self._colorbar(self.wavefront_fig, self.wavefront_ax,
+                                                      self._wavefront_im)
+            self.wavefront_ax.set_axis_off()
         else:
             # Actualizar datos existentes (más rápido)
             self._wavefront_im.set_data(wavefront_for_display)
@@ -355,66 +351,83 @@ class RoddierTestResultsWindow(QDialog):
         self._update_interferogram_plot(wavefront_for_calc)
         self._update_psf_plot(wavefront_for_calc)
 
+    @staticmethod
+    def _colorbar(fig, ax, image):
+        scale = ax.inset_axes([1.04, .03, .042, .94])
+        bar = fig.colorbar(image, cax=scale)
+        scale.tick_params(colors="#b4c6de", labelsize=8, length=2)
+        bar.outline.set_visible(False)
+        return bar
+
     def _update_interferogram_plot(self, wavefront):
-        if wavefront is None or self.annular_mask is None or self.interferogram_params is None:
-            return
-
-        # Calcular el interferograma
-        interferogram = calculate_interferogram(
-            wavefront,
-            self.interferogram_params['reference_frequency'],
-            self.interferogram_params['reference_intensity'],
-            self.annular_mask
-        )
-
-        # Optimización: reutilizar objetos existentes
+        opts = self.interferogram_params
+        cycles = opts.get('fringes', 1)*opts['reference_frequency']
+        horizontal = opts.get('horizontal', False)
+        data = calculate_interferogram(
+            wavefront, cycles, opts['reference_intensity'], self.annular_mask,
+            diameter=self.diameter, center=self.pupil_center, horizontal=horizontal)
+        orientation = "horizontales" if horizontal else "verticales"
+        self.fringe_label.setText(f"Referencia · {cycles:g} franjas {orientation}")
         if self._interferogram_im is None:
-            # Primera vez: crear todo
-            self.interferogram_ax.clear()
             self._interferogram_im = self.interferogram_ax.imshow(
-                interferogram,
-                cmap='gray',
-                aspect='equal'
-            )
-            self.interferogram_ax.set_title("Interferograma")
+                data, cmap='gray', vmin=0, vmax=1, interpolation='nearest', origin='upper')
+            self.interferogram_ax.set_axis_off()
         else:
-            # Actualizar datos existentes (más rápido)
-            self._interferogram_im.set_data(interferogram)
-            self._interferogram_im.set_clim(vmin=interferogram.min(), vmax=interferogram.max())
-
-        # Usar draw_idle() para mejor rendimiento
+            self._interferogram_im.set_data(data)
         self.interferogram_canvas.draw_idle()
 
+    def _change_focal_model(self):
+        self._ideal_db = None
+        self._update_psf_plot(self._active_map())
+        limit = min(16, self.diameter*.45)
+        self.psf_ax.set(xlim=(-limit, limit), ylim=(-limit, limit))
+
+    def _focal_plane(self, wavefront, *, ideal=False):
+        if self.psf_reference.isChecked():
+            from src.core.reference_optics import reference_psf
+            z4 = 0 if ideal else self.zernike_coeffs[3]*self.zernike_base[3]
+            raw, normalization, n = reference_psf(
+                wavefront, self.annular_mask, self.pupil_center, self.diameter/2, z4)
+            step = self.diameter/n
+            half = len(raw)//2
+            lo, hi = (-half+.5)*step, (half+.5)*step
+            self._extent = (lo, hi, -hi, -lo)
+            intensity = raw/normalization
+            return 10*np.log10(np.maximum(intensity, 1e-10)), intensity.max()
+        factor = max(1, min(4, 2048//max(wavefront.shape)))
+        intensity, _ = calculate_psf(wavefront, self.annular_mask, self.wavelength_nm,
+                                     oversample=factor, ideal_peak=True)
+        height, width = intensity.shape
+        def edges(n):
+            return (-(n//2)-.5)*self.diameter/n, (n-n//2-.5)*self.diameter/n
+        bottom, top = edges(height)
+        self._extent = (*edges(width), -top, -bottom)
+        return 10*np.log10(np.maximum(intensity, 1e-10)), intensity.max()
+
     def _update_psf_plot(self, wavefront):
-        if wavefront is None or self.annular_mask is None or self.telescope_params is None:
-            return
+        self._actual_db, self.peak_ratio = self._focal_plane(wavefront)
+        self._display_psf()
 
-        # Calcular la PSF
-        psf, psf_log = calculate_psf(
-            wavefront,  # Aplicar la máscara al frente de onda
-            self.annular_mask  # Usar la máscara anular como pupila
-        )
-
-        # Optimización: reutilizar objetos existentes
+    def _display_psf(self):
+        ideal = self.psf_ideal.isChecked()
+        if ideal and self._ideal_db is None:
+            self._ideal_db, _ = self._focal_plane(np.zeros_like(self._selected), ideal=True)
+        data = self._ideal_db if ideal else self._actual_db
+        label = "PSF WinRoddier · +Z4 · dB" if self.psf_reference.isChecked() else "PSF activa · dB respecto al ideal"
+        self.psf_heading.set_text("PSF ideal · dB" if ideal else label)
+        self.psf_peak.setText("Pico ideal · 100 %" if ideal else
+                              f"Pico / ideal · {self.peak_ratio:.2%}")
         if self._psf_im is None:
-            # Primera vez: crear todo
-            self.psf_ax.clear()
             self._psf_im = self.psf_ax.imshow(
-                psf_log,  # Ya está en escala logarítmica
-                cmap='viridis',
-                aspect='equal'
-            )
-            self.psf_ax.set_title("PSF (escala logarítmica)")
-            if self._psf_cbar is None:
-                self._psf_cbar = self.psf_fig.colorbar(self._psf_im, ax=self.psf_ax)
+                data, cmap='inferno', origin='upper', extent=self._extent,
+                interpolation='nearest', vmin=-50, vmax=0)
+            self._psf_cbar = self._colorbar(self.psf_fig, self.psf_ax, self._psf_im)
+            limit = min(16, self.diameter*.45)
+            self.psf_ax.set(xlim=(-limit, limit), ylim=(-limit, limit), xlabel="λ/D")
+            self.psf_ax.xaxis.label.set_color("#a6bad1")
         else:
-            # Actualizar datos existentes (más rápido)
-            self._psf_im.set_data(psf_log)
-            self._psf_im.set_clim(vmin=psf_log.min(), vmax=psf_log.max())
-            if self._psf_cbar is not None:
-                self._psf_cbar.update_normal(self._psf_im)
-
-        # Usar draw_idle() para mejor rendimiento
+            self._psf_im.set_data(data)
+            self._psf_im.set_extent(self._extent)
         self.psf_canvas.draw_idle()
 
     def _on_psf_scroll(self, event):
@@ -431,11 +444,14 @@ class RoddierTestResultsWindow(QDialog):
         y_center = (ylim[0] + ylim[1]) / 2
 
         # Factor de zoom (aumentar o disminuir)
-        zoom_factor = 1.1 if event.button == 'up' else 0.9
+        zoom_factor = 1/1.1 if event.button == 'up' else 1.1
 
         # Aplicar el zoom manteniendo el centro
         new_width = (xlim[1] - xlim[0]) * zoom_factor
         new_height = (ylim[1] - ylim[0]) * zoom_factor
+
+        if new_width > self.diameter or new_width < 1:
+            return
 
         self.psf_ax.set_xlim(x_center - new_width/2, x_center + new_width/2)
         self.psf_ax.set_ylim(y_center - new_height/2, y_center + new_height/2)
@@ -444,7 +460,12 @@ class RoddierTestResultsWindow(QDialog):
         self.psf_canvas.draw_idle()
 
     def export_results(self):
-        """Exporta los resultados a una carpeta con el nombre especificado."""
+        try:
+            self._save_results()
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "No se pudo exportar", str(exc))
+
+    def _save_results(self):
         # Pedir nombre para la carpeta
         folder_name, ok = QInputDialog.getText(
             self,
@@ -454,6 +475,10 @@ class RoddierTestResultsWindow(QDialog):
         )
 
         if not ok or not folder_name:
+            return
+
+        if os.path.basename(folder_name) != folder_name or folder_name in ('.', '..'):
+            QMessageBox.warning(self, "Nombre no válido", "Escriba solo el nombre de la carpeta.")
             return
 
         # Obtener el path de resultados del archivo de configuración
@@ -472,15 +497,63 @@ class RoddierTestResultsWindow(QDialog):
 
         # Crear la carpeta dentro del path de resultados
         results_path = os.path.join(results_path, folder_name)
-        os.makedirs(results_path, exist_ok=True)
+        if os.path.exists(results_path):
+            QMessageBox.warning(self, "Carpeta existente", "Elija un nombre nuevo para no sobrescribir resultados.")
+            return
+        os.makedirs(results_path)
 
+        for name, content in self.reference_files.items():
+            with open(os.path.join(results_path, name), 'wb') as out:
+                out.write(content)
+        from src import __author__, __version__
+        import csv
+        count = len(self.zernike_coeffs)-int(self.aggregate)
+        if count:
+            with open(os.path.join(results_path, 'zernike.csv'), 'w', newline='',
+                      encoding='utf-8-sig') as file:
+                writer = csv.writer(file)
+                writer.writerow(['modo', 'nombre', 'activo', 'ondas', 'nm'])
+                for i, value in enumerate(self.zernike_coeffs[:count]):
+                    writer.writerow([i+1, self.mode_names[i], int(self.zernike_checks[i].isChecked()),
+                                     value, value*self.wavelength_nm])
+        np.savez_compressed(os.path.join(results_path, 'wavefront.npz'),
+                            waves=self._active_map(), mask=self.annular_mask,
+                            wavelength_nm=self.wavelength_nm,
+                            interferogram=np.asarray(self._interferogram_im.get_array()),
+                            psf_db=self._actual_db, psf_extent_lambda_D=self._extent)
         # Guardar las figuras
         self.wavefront_fig.savefig(os.path.join(results_path, 'wavefront.png'), dpi=300, bbox_inches='tight')
+        self.interferogram_fig.savefig(os.path.join(results_path, 'interferogram.png'), dpi=300, bbox_inches='tight')
         self.histogram_fig.savefig(os.path.join(results_path, 'histogram.png'), dpi=300, bbox_inches='tight')
-        self.psf_fig.savefig(os.path.join(results_path, 'psf.png'), dpi=300, bbox_inches='tight')
+        # Always export both with the current field of view, regardless of the toggle.
+        ideal = self.psf_ideal.isChecked()
+        try:
+            for flat, filename in ((False, 'psf.png'), (True, 'psf_ideal.png')):
+                self.psf_ideal.setChecked(flat)
+                self.psf_fig.savefig(os.path.join(results_path, filename), dpi=300, bbox_inches='tight')
+        finally:
+            self.psf_ideal.setChecked(ideal)
         # Guardar los coeficientes de Zernike en un archivo JSON
         zernike_data = {
-            'coeficientes': self.zernike_coeffs.tolist(),
+            'coeficientes': self.zernike_coeffs[:len(self.zernike_coeffs)-int(self.aggregate)].tolist(),
+            'motor': self.engine,
+            'autor_software': __author__,
+            'pyroddier_version': __version__,
+            'diametro_pupila_px': float(self.diameter),
+            'centro_xy_px': list(map(float, self.pupil_center)) if self.pupil_center is not None else None,
+            'extraccion_fourier': self.extraction,
+            'psf_z4_adicional_nm': (float(self.zernike_coeffs[3]*self.wavelength_nm)
+                                    if self.psf_reference.isChecked() else 0.),
+            'psf_vista': 'ideal' if self.psf_ideal.isChecked() else 'activa',
+            'pico_psf_activa_relativo': float(self.peak_ratio),
+            'convencion': ('OPD sin descomponer' if len(self.zernike_coeffs) == 1 and self.aggregate
+                           else 'Mahajan · cos/sen' if self.aggregate else 'Noll'),
+            'unidades': 'ondas',
+            'componentes': list(self.mode_names[:len(self.zernike_coeffs)]),
+            'wavelength_nm': self.wavelength_nm,
+            'modos_activos': [i+1 for i, cb in enumerate(self.zernike_checks) if cb.isChecked()],
+            'rms_ondas': float(np.std(self._active_map()[self.annular_mask.astype(bool)])),
+            'ptv_ondas': float(calculate_ptv(self._active_map(), self.annular_mask)),
             'parametros_telescopio': self.telescope_params,
             'parametros_interferograma': self.interferogram_params
         }
@@ -495,61 +568,44 @@ class RoddierTestResultsWindow(QDialog):
             f"Resultados guardados en:\n{results_path}"
         )
 
-    def _select_all_modes(self):
-        """Marca todos los modos de Zernike de manera eficiente."""
-        # Actualizar el estado de los checkboxes sin emitir señales
-        for cb in self.zernike_checks:
+    def _set_modes(self, enabled):
+        for j, cb in enumerate(self.zernike_checks, 1):
             cb.blockSignals(True)
-            cb.setChecked(True)
+            cb.setChecked(enabled(j))
             cb.blockSignals(False)
-        # Actualizar el plot y RMS una sola vez
-        self._update_rms_display()
-        self._update_wavefront_plot()
+        self._on_checkbox_changed()
+
+    def _restore_modes(self):
+        self._set_modes(lambda j: j not in self.excluded)
+
+    def _select_all_modes(self):
+        self._set_modes(lambda j: True)
 
     def _deselect_all_modes(self):
-        """Desmarca todos los modos de Zernike de manera eficiente."""
-        # Actualizar el estado de los checkboxes sin emitir señales
-        for cb in self.zernike_checks:
-            cb.blockSignals(True)
-            cb.setChecked(False)
-            cb.blockSignals(False)
-        # Actualizar el plot y RMS una sola vez
-        self._update_rms_display()
-        self._update_wavefront_plot()
+        self._set_modes(lambda j: False)
 
     def _update_histogram(self):
         if self.zernike_coeffs is None:
             return
 
-        # Limitar a máximo 23 elementos (0-22)
-        max_terms = min(len(self.zernike_coeffs), 23)
-        coeffs = self.zernike_coeffs[:max_terms]
-        names = [ZERN_NAMES[i] if i < len(ZERN_NAMES) else f"Z{i+1}" for i in range(max_terms)]
-
-        # Limpiar el histograma anterior
-        self.histogram_ax.clear()
-
-        # Crear el histograma
-        bars = self.histogram_ax.bar(range(max_terms), coeffs, color='skyblue')
-
-        # Colorear las barras según la magnitud
-        for bar in bars:
-            magnitude = abs(bar.get_height())
-            if magnitude > 0.1:
-                bar.set_color('#FF6666')
-            elif magnitude > 0.05:
-                bar.set_color('#FF9966')
-            elif magnitude > 0.01:
-                bar.set_color('#FFCC66')
-
-        # Configurar el histograma
-        self.histogram_ax.set_xticks(range(max_terms))
-        self.histogram_ax.set_xticklabels(names, rotation=45, ha='right', fontsize=8)
-        self.histogram_ax.set_ylabel("Coeficiente (λ)")
-        self.histogram_ax.set_title("Coeficientes de Zernike")
-        self.histogram_ax.grid(True, linestyle='--', alpha=0.7)
-
-        # Ajustar el layout para acomodar las etiquetas largas
-        self.histogram_fig.subplots_adjust(bottom=0.3)  # Aumentar espacio para las etiquetas
-        self.histogram_canvas.draw()
-
+        count = len(self.zernike_coeffs) - int(self.aggregate)
+        ax = self.histogram_ax
+        ax.clear()
+        if not count:
+            ax.text(.5, .5, "OPD sin tabla de coeficientes", ha='center', color='#a6bad1')
+            ax.set_axis_off()
+            return
+        values = self.zernike_coeffs[:count] * self.wavelength_nm
+        active = [cb.isChecked() for cb in self.zernike_checks[:count]]
+        values = np.where(active, values, 0)
+        colors = np.where(values < 0, '#f4a680', '#63e0c3')
+        ax.bar(np.arange(1, count+1), values, color=colors, width=.68)
+        ax.set_xticks(np.arange(1, count+1))
+        ax.set_xticklabels([str(i+1) for i in range(count)])
+        ax.set_title("Modos activos de Zernike · nm", fontsize=11)
+        style_plot(self.histogram_fig, ax)
+        ax.axhline(0, color='#7c91ab', lw=.7)
+        ax.grid(axis='y', color='#73859d', alpha=.2)
+        ax.set_axisbelow(True)
+        self.histogram_fig.subplots_adjust(left=.13, right=.97, bottom=.16, top=.86)
+        self.histogram_canvas.draw_idle()

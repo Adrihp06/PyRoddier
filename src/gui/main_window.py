@@ -19,33 +19,27 @@ from PyQt5.QtWidgets import (
     QStyle,
     QProgressDialog,
 )
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QPixmap, QImage, QIcon
-from matplotlib.colors import Normalize
+from PyQt5.QtCore import Qt, QTimer, QRect, QRectF, QSize
+from PyQt5.QtGui import QPixmap, QImage, QIcon, QPainter
+from src.gui.theme import THEME
 import numpy as np
 import os
 import json
 from pathlib import Path
-from src.core.roddier import calculate_wavefront
-from src.core.zernike import fit_zernike
 from src.common.utils import load_fits_image, calculate_center_of_mass
-from src.core.optical_preprocessing import preprocess_roddier
-from src.gui.dialogs.roddiertestresults import RoddierTestResultsWindow
 from src.gui.dialogs.roddiertest import RoddierTestDialog
 from src.gui.dialogs.config_dialog import ConfigDialog
-from src.gui.workers import RoddierWorkerThread
 from src.common.config import get_config_paths
 import sys
 
 
 def get_resource_path(relative_path):
     """Get the absolute path to a resource, works for dev and for PyInstaller"""
-    try:
-        base_path = sys._MEIPASS
-    except Exception:
-        base_path = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-
-    return os.path.join(base_path, relative_path)
+    package = Path(__file__).resolve().parents[1]
+    bundled = package / relative_path
+    if bundled.is_file():
+        return str(bundled)
+    return str(Path(getattr(sys, '_MEIPASS', package.parent)) / relative_path)
 
 
 def load_icon_safe(icon_path, size=(24, 24)):
@@ -64,19 +58,50 @@ def load_icon_safe(icon_path, size=(24, 24)):
         return QIcon()
 
 
+class FitsCanvas(QLabel):
+    """Render only the visible tile, even at 500% zoom."""
+
+    image = None
+
+    def display(self, image, zoom):
+        self.image = image
+        self.zoom = zoom
+        self.setMinimumSize(self.sizeHint())
+        self.resize(self.sizeHint())
+        self.update()
+
+    def sizeHint(self):
+        if self.image is None:
+            return super().sizeHint()
+        return QSize(max(1, round(self.image.width()*self.zoom)),
+                     max(1, round(self.image.height()*self.zoom)))
+
+    def paintEvent(self, event):
+        if self.image is None:
+            return super().paintEvent(event)
+        size = self.sizeHint()
+        target = QRect((self.width()-size.width())//2, (self.height()-size.height())//2,
+                       size.width(), size.height())
+        visible = target.intersected(event.rect())
+        if visible.isEmpty():
+            return
+        sx, sy = self.image.width()/size.width(), self.image.height()/size.height()
+        source = QRectF((visible.left()-target.left())*sx, (visible.top()-target.top())*sy,
+                        visible.width()*sx, visible.height()*sy)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawImage(QRectF(visible), self.image, source)
+        painter.end()
+
+
 class FitsViewer(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Test de Roddier con Zernike")
-        self.setGeometry(100, 100, 1200, 800)
-
-        from PyQt5.QtWidgets import QDesktopWidget
-
-        screen = QDesktopWidget().screenGeometry()
-        max_width = int(screen.width() * 0.7)
-        max_height = int(screen.height() * 0.7)
-
-        self.setMaximumSize(max_width, max_height)
+        from src import __author__, __version__
+        self.setWindowTitle(f"PyRoddier {__version__} · Análisis de frente de onda")
+        self.resize(1120, 720)
+        self.setWindowIcon(QIcon(get_resource_path("icons/pyroddier_logo.png")))
+        self.worker = None
 
         config_paths = get_config_paths()
         self.config_path = config_paths["telescope_dir"]
@@ -97,31 +122,20 @@ class FitsViewer(QMainWindow):
         self.addToolBar(
             Qt.TopToolBarArea, self.toolbar
         )  # Asegurar que la barra de herramientas está en la parte superior
-        self.toolbar.setStyleSheet("""
-            QToolBar {
-                background-color: #2b2b2b;
-                border: none;
-                padding: 2px;
-            }
-            QToolButton {
-                background-color: transparent;
-                border: none;
-                padding: 2px;
-            }
-            QToolButton:hover {
-                background-color: #404040;
-            }
-            QToolButton:pressed {
-                background-color: #505050;
-            }
-        """)
-
+        self.toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.toolbar.setIconSize(QSize(20, 20))
+        brand = QLabel("◉  PyRoddier")
+        brand.setObjectName("brand")
+        self.toolbar.addWidget(brand)
         self.roddier_action = QAction(
             load_icon_safe("icons/roddier.png", (28, 28)), "Test de Roddier", self
         )
         self.roddier_action.setStatusTip("Ejecutar Test de Roddier")
         self.roddier_action.triggered.connect(self.run_roddier_test)
         self.toolbar.addAction(self.roddier_action)
+        self.toolbar.widgetForAction(self.roddier_action).setObjectName("primary")
+        self.roddier_action.setShortcut("Ctrl+Return")
+        self.toolbar.addAction(load_icon_safe("icons/opd.png"), "Abrir OPD", self.open_opd)
 
         self.toolbar.addSeparator()
 
@@ -150,73 +164,6 @@ class FitsViewer(QMainWindow):
         self.config_action.triggered.connect(self.run_config_dialog)
         self.toolbar.addAction(self.config_action)
 
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #2b2b2b;
-                color: #ffffff;
-            }
-            QWidget {
-                background-color: #2b2b2b;
-                color: #ffffff;
-                font-family: 'Segoe UI', Arial, sans-serif;
-            }
-            QPushButton {
-                background-color: #0d47a1;
-                color: white;
-                border: none;
-                padding: 8px 16px;
-                border-radius: 4px;
-                font-size: 14px;
-                min-width: 100px;
-            }
-            QPushButton:hover {
-                background-color: #1565c0;
-            }
-            QPushButton:pressed {
-                background-color: #0a3d91;
-            }
-            QLabel {
-                color: #ffffff;
-                font-size: 14px;
-                padding: 4px;
-            }
-            QListWidget {
-                background-color: #363636;
-                border: 1px solid #404040;
-                border-radius: 4px;
-                padding: 4px;
-                color: white;
-            }
-            QListWidget::item {
-                padding: 4px;
-                border-radius: 2px;
-            }
-            QListWidget::item:selected {
-                background-color: #0d47a1;
-            }
-            QSlider {
-                height: 20px;
-            }
-            QSlider::groove:horizontal {
-                border: 1px solid #404040;
-                height: 6px;
-                background: #363636;
-                margin: 0px;
-                border-radius: 3px;
-            }
-            QSlider::handle:horizontal {
-                background: #0d47a1;
-                border: none;
-                width: 18px;
-                margin: -6px 0;
-                border-radius: 9px;
-            }
-            QFrame {
-                border: 1px solid #404040;
-                border-radius: 4px;
-            }
-        """)
-
         # Widget central
         self.central_widget = QWidget()
         self.setCentralWidget(self.central_widget)
@@ -224,17 +171,29 @@ class FitsViewer(QMainWindow):
         # Layout principal
         self.layout = QVBoxLayout()
         self.central_widget.setLayout(self.layout)
+        self.layout.setContentsMargins(22, 16, 22, 12)
+        self.layout.setSpacing(12)
+        credit = QPushButton(f"Autor · {__author__}")
+        credit.setFlat(True)
+        credit.clicked.connect(lambda: QMessageBox.about(
+            self, "Acerca de PyRoddier",
+            f"<h2>PyRoddier {__version__}</h2><p>Autor: <b>{__author__}</b></p>"
+            "<p>Origen: TFM de Astrofísica · Universidad de Granada, en colaboración con el "
+            "Instituto de Astrofísica de Andalucía (IAA-CSIC).</p>"
+            "<p>Software libre · MIT · github.com/Adrihp06/PyRoddier</p>"))
+        self.statusBar().addPermanentWidget(credit)
+        self.statusBar().showMessage("FITS   ·   Ctrl + rueda para ampliar   ·   Ctrl + Intro para analizar")
 
         # Layout para botones de carga
         self.button_layout = QHBoxLayout()
         self.layout.addLayout(self.button_layout)
 
         # Botones de carga
-        self.load_intra_button = QPushButton("Cargar imagen intra-focal")
+        self.load_intra_button = QPushButton("01    Cargar intrafocal…")
         self.load_intra_button.clicked.connect(self.load_intra_image)
         self.button_layout.addWidget(self.load_intra_button)
 
-        self.load_extra_button = QPushButton("Cargar imagen extra-focal")
+        self.load_extra_button = QPushButton("02    Cargar extrafocal…")
         self.load_extra_button.clicked.connect(self.load_extra_image)
         self.button_layout.addWidget(self.load_extra_button)
 
@@ -250,7 +209,7 @@ class FitsViewer(QMainWindow):
         self.intra_scroll.setWidgetResizable(True)
         self.intra_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.intra_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.intra_label = QLabel()
+        self.intra_label = FitsCanvas()
         self.intra_label.setAlignment(Qt.AlignCenter)
         self.intra_scroll.setWidget(self.intra_label)
         self.intra_layout.addWidget(self.intra_scroll)
@@ -264,7 +223,7 @@ class FitsViewer(QMainWindow):
         self.extra_scroll.setWidgetResizable(True)
         self.extra_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.extra_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.extra_label = QLabel()
+        self.extra_label = FitsCanvas()
         self.extra_label.setAlignment(Qt.AlignCenter)
         self.extra_scroll.setWidget(self.extra_label)
         self.extra_layout.addWidget(self.extra_scroll)
@@ -272,8 +231,12 @@ class FitsViewer(QMainWindow):
 
         # Variables para el zoom
         self.zoom_factor = 1.0
-        self.intra_label.setScaledContents(True)
-        self.extra_label.setScaledContents(True)
+        for container, label in ((self.intra_container, self.intra_label),
+                                 (self.extra_container, self.extra_label)):
+            container.setObjectName("panel")
+            label.setObjectName("muted")
+            label.setText("Sin imagen  ·  FITS")
+            label.setScaledContents(False)
 
         # Conectar eventos de rueda del ratón para zoom
         self.intra_scroll.wheelEvent = lambda event: self.handle_wheel_event(
@@ -312,19 +275,11 @@ class FitsViewer(QMainWindow):
 
     def update_zoom(self, label, original_pixmap):
         """Actualiza el zoom de una imagen."""
-        new_width = int(original_pixmap.width() * self.zoom_factor)
-        new_height = int(original_pixmap.height() * self.zoom_factor)
-        scaled_pixmap = original_pixmap.scaled(
-            new_width, new_height, Qt.KeepAspectRatio, Qt.SmoothTransformation
-        )
-        label.setPixmap(scaled_pixmap)
-
-        if label == self.intra_label:
-            center_y, center_x = np.array(self.intra_image_data.shape) // 2
-            self.center_scroll_on_point(self.intra_scroll, center_x, center_y)
-        elif label == self.extra_label:
-            center_y, center_x = np.array(self.extra_image_data.shape) // 2
-            self.center_scroll_on_point(self.extra_scroll, center_x, center_y)
+        label.display(original_pixmap, self.zoom_factor)
+        if not hasattr(label, "pupil_center"):
+            label.pupil_center = (original_pixmap.width()/2, original_pixmap.height()/2)
+        scroll = self.intra_scroll if label is self.intra_label else self.extra_scroll
+        self.center_scroll_on_point(scroll, *label.pupil_center)
 
     def process_and_display_image(self, file_path, is_intrafocal=True):
         """Método común para procesar y mostrar imágenes intra y extra-focales.
@@ -336,29 +291,31 @@ class FitsViewer(QMainWindow):
         if not file_path:
             return
 
-        image_data = load_fits_image(file_path)
-        if image_data is None:
+        try:
+            image_data = load_fits_image(file_path, native=True)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "FITS no válido", str(exc))
             return
 
         if not is_intrafocal:
             image_data = np.rot90(image_data, k=2)
-        # Calcular el centro de masa
         com_y, com_x = calculate_center_of_mass(image_data)
 
         if is_intrafocal:
             self.intra_image_path = file_path
             self.intra_image_data = image_data
             label = self.intra_label
-            scroll = self.intra_scroll
         else:
             self.extra_image_path = file_path
             self.extra_image_data = image_data
             label = self.extra_label
-            scroll = self.extra_scroll
 
+        button = self.load_intra_button if is_intrafocal else self.load_extra_button
+        role = "Intrafocal" if is_intrafocal else "Extrafocal"
+        button.setText(f"{role}   /   {Path(file_path).name}    ·    {image_data.shape[1]} × {image_data.shape[0]}")
+        button.setToolTip(str(file_path))
+        label.pupil_center = (com_x, com_y)
         self.display_image(image_data, label)
-        label.adjustSize()
-        self.center_scroll_on_point(scroll, com_x, com_y)
 
     def load_intra_image(self):
         """Carga una imagen intra-focal."""
@@ -384,15 +341,18 @@ class FitsViewer(QMainWindow):
 
     def display_image(self, image_data, label):
         if image_data is not None:
-            norm = Normalize(vmin=np.min(image_data), vmax=np.max(image_data))
-            normalized_image = norm(image_data) * 255
-            normalized_image = normalized_image.astype(np.uint8)
+            lo, hi = float(image_data.min()), float(image_data.max())
+            normalized_image = np.empty(image_data.shape, dtype=np.uint8)
+            scale = 255 / (hi - lo) if hi > lo else 0
+            for offset in range(0, len(image_data), 128):
+                block = image_data[offset:offset+128]
+                normalized_image[offset:offset+128] = (block.astype(float) - lo) * scale
 
             height, width = normalized_image.shape
             q_image = QImage(
                 normalized_image.data, width, height, width, QImage.Format_Grayscale8
             )
-            pixmap = QPixmap.fromImage(q_image)
+            pixmap = q_image.copy()
 
             if label == self.intra_label:
                 self.intra_pixmap = pixmap
@@ -411,6 +371,9 @@ class FitsViewer(QMainWindow):
             )
             return
 
+        if getattr(self, 'worker', None) and self.worker.isRunning():
+            return
+        from src.gui.workers import RoddierWorkerThread
         try:
             roddier_dialog = RoddierTestDialog(
                 self.intra_image_data, self.extra_image_data, crop_size=250
@@ -455,6 +418,17 @@ class FitsViewer(QMainWindow):
                     )
                     return
 
+                if roddier_params.get("engine") == "iterative":
+                    # The compatibility solver needs the full detector and rotates internally.
+                    cropped_intra = self.intra_image_data
+                    cropped_extra = self.extra_image_data[::-1, ::-1]
+                if roddier_params.get("engine") == "wine":
+                    exe = os.environ.get("WINRODDIER_EXE") or QFileDialog.getOpenFileName(
+                        self, "WinRoddier 3.0 original", "", "WinRoddier (WinRoddier3Pro.exe)")[0]
+                    if not exe:
+                        return
+                    roddier_params.update(executable=exe, intra=self.intra_image_path,
+                                          extra=self.extra_image_path)
                 self._interferogram_params = interferogram_params
                 self._telescope_params = telescope_params
 
@@ -491,16 +465,47 @@ class FitsViewer(QMainWindow):
 
             traceback.print_exc()
 
+    def closeEvent(self, event):
+        if getattr(self, 'worker', None) and self.worker.isRunning():
+            self.worker.stop()
+            self.worker.wait()
+        super().closeEvent(event)
+
+    def open_opd(self):
+        filename, _ = QFileDialog.getOpenFileName(self, "Frente de onda", "", "WinRoddier (*.opd *.OPD)")
+        if filename:
+            self.display_opd(filename)
+
+    def display_opd(self, filename):
+        from src.core.winroddier import load_reference
+        path = Path(filename)
+        full, coeffs = path.with_name("full.opd"), path.with_name("coefficients.txt")
+        bundle = path.name == "front.opd" and full.exists() and coeffs.exists()
+        try:
+            results = load_reference(path, **(dict(full=full, coefficients=coeffs) if bundle else {}))
+        except (OSError, ValueError, np.linalg.LinAlgError) as exc:
+            QMessageBox.warning(self, "OPD no válido", str(exc))
+            return
+        if bundle:
+            results['reference_files'] = {item.name: item.read_bytes() for item in (path, full, coeffs)}
+        self._telescope_params = {"apertura": results["diameter_mm"]}
+        self._interferogram_params = {"fringes": 8, "reference_frequency": 1, "reference_intensity": 1}
+        self._on_roddier_finished(results)
+
     def _on_roddier_finished(self, results):
         """Handle completion of Roddier calculations."""
         try:
             if hasattr(self, "progress_dialog"):
                 self.progress_dialog.close()
 
+            from src.gui.dialogs.roddiertestresults import RoddierTestResultsWindow
             results_window = RoddierTestResultsWindow(
                 "Resultados del Test de Roddier", self
             )
-            results_window.img_avg = results["img_avg"]
+            results_window.setAttribute(Qt.WA_DeleteOnClose)
+            results_window.img_avg = results.get("img_avg")
+            results_window.extraction = results.get("extraction")
+            results_window.reference_files = results.get("reference_files", {})
             results_window.update_plots(
                 zernike_coeffs=results["zernike_coeffs"],
                 zernike_base=results["zernike_base"],
@@ -508,7 +513,10 @@ class FitsViewer(QMainWindow):
                 interferogram_params=self._interferogram_params,
                 telescope_params=self._telescope_params,
                 wavefront=results.get("wavefront"),
+                radius=results.get("R_out"), center=results.get("center"),
                 wavelength_nm=results.get("wavelength_nm", 555),
+                engine=results.get("engine", "Modal · Noll"), mode_names=results.get("mode_names"),
+                excluded=results.get("excluded", (1,)), aggregate=results.get("aggregate", False),
             )
             results_window.show()
 
@@ -537,70 +545,27 @@ class FitsViewer(QMainWindow):
         self.intra_pixmap = None
         self.extra_pixmap = None
 
-        self.intra_label.clear()
-        self.extra_label.clear()
+        for label in (self.intra_label, self.extra_label):
+            label.image = None
+            label.setMinimumSize(0, 0)
+            label.update()
+        self.intra_label.setText("Sin imagen  ·  FITS")
+        self.extra_label.setText("Sin imagen  ·  FITS")
+        self.load_intra_button.setText("01    Cargar intrafocal…")
+        self.load_extra_button.setText("02    Cargar extrafocal…")
+        self.load_intra_button.setToolTip("")
+        self.load_extra_button.setToolTip("")
 
         self.zoom_factor = 1.0
 
     def apply_theme(self):
-        """Aplica el tema oscuro a la interfaz."""
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #2b2b2b;
-                color: #ffffff;
-            }
-            QWidget {
-                background-color: #2b2b2b;
-                color: #ffffff;
-                font-family: 'Segoe UI', Arial, sans-serif;
-            }
-            QToolBar {
-                background-color: #2b2b2b;
-                border: none;
-                padding: 4px;
-            }
-            QToolButton {
-                background-color: transparent;
-                border: none;
-                padding: 4px;
-            }
-            QToolButton:hover {
-                background-color: #404040;
-            }
-            QToolButton:pressed {
-                background-color: #505050;
-            }
-            QPushButton {
-                background-color: #0d47a1;
-                color: white;
-                border: none;
-                padding: 8px 16px;
-                border-radius: 4px;
-                font-size: 14px;
-                min-width: 100px;
-            }
-            QPushButton:hover {
-                background-color: #1565c0;
-            }
-            QPushButton:pressed {
-                background-color: #0a3d91;
-            }
-            QLabel {
-                color: #ffffff;
-                font-size: 14px;
-                padding: 4px;
-            }
-            QFrame {
-                border: 1px solid #404040;
-                border-radius: 4px;
-            }
-        """)
+        self.setStyleSheet(THEME)
 
     def center_scroll_on_point(self, scroll_area, center_x, center_y):
         """Centra el scroll en un punto específico de la imagen."""
         # Obtener el widget contenido en el scroll area
         content_widget = scroll_area.widget()
-        if content_widget is None or not content_widget.pixmap():
+        if content_widget is None or content_widget.image is None:
             return
 
         # Obtener las dimensiones del contenido y del viewport
@@ -611,22 +576,20 @@ class FitsViewer(QMainWindow):
         scroll_x = max(
             0,
             min(
-                int(center_x * self.zoom_factor - viewport_size.width() / 2),
+                int(center_x * content_widget.zoom - viewport_size.width() / 2),
                 content_size.width() - viewport_size.width(),
             ),
         )
         scroll_y = max(
             0,
             min(
-                int(center_y * self.zoom_factor - viewport_size.height() / 2),
+                int(center_y * content_widget.zoom - viewport_size.height() / 2),
                 content_size.height() - viewport_size.height(),
             ),
         )
 
         # Aplicar el scroll después de un pequeño retraso para asegurar que la imagen está cargada
-        QTimer.singleShot(
-            100, lambda: self._apply_scroll(scroll_area, scroll_x, scroll_y)
-        )
+        QTimer.singleShot(0, lambda: self._apply_scroll(scroll_area, scroll_x, scroll_y))
 
     def _apply_scroll(self, scroll_area, x, y):
         """Aplica el scroll a las coordenadas especificadas."""

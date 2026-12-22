@@ -8,10 +8,13 @@ Soporta exportación a CSV, JSON y generación de reportes PDF.
 
 import csv
 import json
+from src import __version__
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, Optional, List
 import numpy as np
+
+from src.core.zernike import ZERN_NAMES
 
 
 def export_zernike_to_csv(
@@ -46,32 +49,7 @@ def export_zernike_to_csv(
     ```
     """
     try:
-        # Nombres de aberraciones según índice de Noll
-        zernike_names = [
-            "Piston",           # j=1
-            "Tilt X",           # j=2
-            "Tilt Y",           # j=3
-            "Defocus",          # j=4
-            "Astigmatism 45°",  # j=5
-            "Astigmatism 0°",   # j=6
-            "Coma Y",           # j=7
-            "Coma X",           # j=8
-            "Trefoil Y",        # j=9
-            "Trefoil X",        # j=10
-            "Spherical",        # j=11
-            "2nd Astig 0°",     # j=12
-            "2nd Astig 45°",    # j=13
-            "Tetrafoil 0°",     # j=14
-            "Tetrafoil 22.5°",  # j=15
-            "2nd Coma X",       # j=16
-            "2nd Coma Y",       # j=17
-            "2nd Trefoil X",    # j=18
-            "2nd Trefoil Y",    # j=19
-            "Pentafoil X",      # j=20
-            "Pentafoil Y",      # j=21
-            "2nd Spherical",    # j=22
-            "Hexafoil 0°",      # j=23
-        ]
+        zernike_names = ZERN_NAMES
 
         # Longitud de onda de referencia (nm)
         wavelength_nm = metadata.get('wavelength_nm', 555) if metadata else 555
@@ -146,7 +124,7 @@ def export_results_to_json(
         results = {
             "metadata": {
                 "export_date": datetime.now().isoformat(),
-                "pyroddier_version": "1.0.0",
+                "pyroddier_version": __version__,
                 "test_type": "Roddier Wavefront Analysis"
             },
             "telescope": telescope_params or {},
@@ -200,14 +178,7 @@ def generate_summary_report(
     - bool - True si la exportación fue exitosa, False en caso contrario
     """
     try:
-        zernike_names = [
-            "Piston", "Tilt X", "Tilt Y", "Defocus", "Astigmatism 45°",
-            "Astigmatism 0°", "Coma Y", "Coma X", "Trefoil Y", "Trefoil X",
-            "Spherical", "2nd Astig 0°", "2nd Astig 45°", "Tetrafoil 0°",
-            "Tetrafoil 22.5°", "2nd Coma X", "2nd Coma Y", "2nd Trefoil X",
-            "2nd Trefoil Y", "Pentafoil X", "Pentafoil Y", "2nd Spherical",
-            "Hexafoil 0°"
-        ]
+        zernike_names = ZERN_NAMES
 
         # Encontrar las aberraciones más significativas (excluyendo piston)
         coeffs_abs = np.abs(zernike_coeffs[1:])  # Excluir piston

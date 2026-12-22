@@ -2,60 +2,72 @@
 # Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import numpy as np
-from scipy.fft import fft2, ifft2, fftfreq
+
+from src.core.zernike import zernike_polynomials
 
 
-def calculate_wavefront(
-    delta_I_norm,
-    annular_mask,
-    wavelength_nm=555,
-    dz_mm=None,
-    subtract_tilt_and_defocus=True,
-):
+def reconstruct_modes(delta_I_norm, annular_mask, wavelength_nm=555, dz_mm=None,
+                      subtract_tilt_and_defocus=False, *, pixel_size_um=15,
+                      center=None, radius=None, intensity=None, max_order=23):
+    """Inversión modal lineal de curvatura. Devuelve coeficientes y base de Noll.
+
+    Entrada: extra girada menos intra; cada imagen suma uno. Coordenadas en
+    píxeles del detector, centro (x,y). Para planos a ±d del foco, un rayo con
+    pendiente grad(W) se desplaza entre ambos mapas en -2d grad_detector(W)
+    en mm. W es el camino óptico, positivo para fase +2πW/λ. Por conservación
+    del flujo, para cada modo de prueba Z (incluido el flujo de los bordes):
+
+        ∫ Z ΔI = -(2d / p²) ∫ I grad_px(Z) · grad_px(W)
+
+    p es el paso efectivo del detector en mm. No se impone periodicidad ni
+    ortogonalidad sobre el anillo. Sin dz se devuelve la solución adimensional
+    de la forma débil, no ondas. El pistón indeterminado se fija en cero.
     """
-    Calcula el frente de onda a partir de la diferencia normalizada ΔI/I₀
-    utilizando el método de Roddier, tal como lo hace WinRoddier.
+    signal = np.asarray(delta_I_norm, dtype=float)
+    mask = np.asarray(annular_mask, dtype=bool)
+    if signal.ndim != 2 or mask.shape != signal.shape or not np.isfinite(signal).all():
+        raise ValueError('Señal o máscara no válida')
+    scales = [wavelength_nm, pixel_size_um, 1 if dz_mm is None else dz_mm]
+    if not np.isfinite(scales).all() or min(scales) <= 0:
+        raise ValueError('Longitud de onda, píxel y desenfoque deben ser positivos')
+    y, x = np.nonzero(mask)
+    if not x.size or x.size < max_order:
+        raise ValueError('Pupila insuficiente para el número de modos')
+    if center is None:
+        center = (x.mean(), y.mean())
+    if radius is None:
+        radius = np.hypot(x - center[0], y - center[1]).max()
+    weights = mask.astype(float) if intensity is None else np.asarray(intensity, dtype=float)
+    if (weights.shape != mask.shape or not np.isfinite(weights).all()
+            or weights.min() < 0 or weights.sum() <= 0 or not np.isfinite(radius) or radius <= 0):
+        raise ValueError('Radio o iluminación no válidos')
+    weights = weights / weights.sum()
 
-    Parámetros:
-    - delta_I_norm: imagen de diferencia normalizada (array 2D, sin unidades)
-    - annular_mask: máscara binaria anular de la pupila (array 2D, valores 0 o 1)
-    - wavelength_nm: longitud de onda en nanómetros (por defecto 555nm)
-    - dz_mm: distancia de desenfoque en milímetros (si se quiere calibrar en unidades físicas)
-    - subtract_tilt_and_defocus: si True, elimina piston, tilt X/Y y defocus
+    # Extender los polinomios antes de derivar: no derivar la máscara.
+    base = zernike_polynomials(mask.shape, np.ones_like(mask), radius, center, max_order)
+    coeffs = np.zeros(max_order)
+    if max_order > 1:
+        modes = base[1:]
+        gram = np.zeros((max_order-1, max_order-1))
+        for axis in (1, 2):
+            grad = np.gradient(modes, axis=axis) * np.sqrt(weights)
+            rows = grad.reshape(max_order-1, -1)
+            gram += rows @ rows.T
+        rhs = -np.einsum('ijk,jk->i', modes, signal)
+        coeffs[1:] = np.linalg.solve(gram, rhs)
+        if dz_mm is not None:
+            coeffs *= (pixel_size_um / 1000)**2 / (2 * dz_mm * wavelength_nm * 1e-6)
+    if subtract_tilt_and_defocus:
+        coeffs[1:4] = 0
+    base *= mask
+    return coeffs, base
 
-    Retorna:
-    - wavefront: frente de onda reconstruido en longitudes de onda (λ)
-                 Si dz_mm=None, retorna valores normalizados sin calibración física.
-                 Si dz_mm se especifica, retorna en unidades de longitud de onda (λ).
 
-    Nota:
-    - La fórmula de Roddier utilizada es: W = λ/(8π²d) × ∇⁻²(ΔI/I₀)
-    - El resultado interno se calcula en milímetros (mm) y se convierte a ondas (λ)
-    """
-    pupil_mask_float = annular_mask.astype(float)
-
-    normalized_diff_fft = fft2(delta_I_norm)
-
-    height, width = delta_I_norm.shape
-    freq_x = fftfreq(width)
-    freq_y = fftfreq(height)
-    freq_x_grid, freq_y_grid = np.meshgrid(freq_x, freq_y)
-    freq_squared = freq_x_grid**2 + freq_y_grid**2
-
-    normalized_diff_fft[0, 0] = 0.0
-    wavefront_fft = np.zeros_like(normalized_diff_fft, dtype=complex)
-    nonzero_freq = freq_squared > 1e-8
-    wavefront_fft[nonzero_freq] = normalized_diff_fft[nonzero_freq] / (
-        -freq_squared[nonzero_freq]
-    )
-
-    wavefront = ifft2(wavefront_fft).real
-
-    if dz_mm is not None:
-        wavelength_mm = wavelength_nm / 1e6  # Convertir nm a mm
-        factor = wavelength_mm / (8 * np.pi**2 * dz_mm)
-        wavefront *= factor
-        wavefront = wavefront / wavelength_mm
-
-    wavefront *= -pupil_mask_float
-    return wavefront
+def calculate_wavefront(delta_I_norm, annular_mask, wavelength_nm=555, dz_mm=None,
+                        subtract_tilt_and_defocus=False, **options):
+    """Mapa en ondas si dz_mm está especificado; véase reconstruct_modes."""
+    if not np.any(annular_mask):
+        return np.zeros_like(delta_I_norm, dtype=float)
+    coeffs, base = reconstruct_modes(delta_I_norm, annular_mask, wavelength_nm,
+                                     dz_mm, subtract_tilt_and_defocus, **options)
+    return np.einsum('i,ijk->jk', coeffs, base)

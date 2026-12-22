@@ -100,8 +100,8 @@ def test_wavelength_dependency():
             'rms_um': rms_um,
             'ptv_waves': ptv_value,
             'ptv_um': ptv_um,
-            'defocus_coeff_waves': coeffs[4],  # Z5 = defocus
-            'defocus_coeff_um': coeffs[4] * wavelength_mm * 1000
+            'defocus_coeff_waves': coeffs[3],  # Z4 = defocus
+            'defocus_coeff_um': coeffs[3] * wavelength_mm * 1000
         }
 
     # Verificación: Los valores en µm deben ser consistentes
@@ -157,6 +157,7 @@ def test_wavelength_dependency():
     diff_400 = abs(ratio_400_555_rms - expected_ratio_400)
     diff_700 = abs(ratio_700_555_rms - expected_ratio_700)
 
+    assert max(diff_400, diff_700) < 1e-10
     if diff_400 < 0.5 and diff_700 < 0.5:
         print(f"   ✓ Escala correcta (diferencia < 0.5)")
     else:

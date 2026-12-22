@@ -9,18 +9,13 @@ import os
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-# Check if numpy.math is available (removed in NumPy 1.25+)
-NUMPY_MATH_AVAILABLE = hasattr(np, 'math')
-
 from src.core.zernike import (
-    zernike_polynomials, 
+    zernike_polynomials,
+    zernike_radial,
     calculate_rms,
-    fit_zernike
+    fit_zernike,
 )
 
-# Only import zernike_radial if numpy.math is available
-if NUMPY_MATH_AVAILABLE:
-    from src.core.zernike import zernike_radial
 
 class TestZernikeComplete(unittest.TestCase):
     """Complete test suite for Zernike functions not covered in existing tests"""
@@ -37,7 +32,6 @@ class TestZernikeComplete(unittest.TestCase):
         r = np.sqrt((x - cx)**2 + (y - cy)**2)
         self.mask = r <= self.R_out
 
-    @unittest.skipUnless(NUMPY_MATH_AVAILABLE, "numpy.math not available in NumPy 1.25+")
     def test_zernike_radial_basic(self):
         """Test basic Zernike radial polynomial calculations"""
         rho = np.linspace(0, 1, 100)
@@ -55,7 +49,6 @@ class TestZernikeComplete(unittest.TestCase):
         expected_R20 = 2*rho**2 - 1
         np.testing.assert_array_almost_equal(R20, expected_R20)
 
-    @unittest.skipUnless(NUMPY_MATH_AVAILABLE, "numpy.math not available in NumPy 1.25+")
     def test_zernike_radial_properties(self):
         """Test mathematical properties of Zernike radial polynomials"""
         rho = np.linspace(0, 1, 101)
@@ -83,7 +76,6 @@ class TestZernikeComplete(unittest.TestCase):
                     # Just check it's finite
                     self.assertTrue(np.isfinite(R[0]))
 
-    @unittest.skipUnless(NUMPY_MATH_AVAILABLE, "numpy.math not available in NumPy 1.25+")
     def test_zernike_radial_edge_cases(self):
         """Test edge cases for Zernike radial polynomials"""
         # Test with rho > 1 (should still work mathematically)
@@ -193,12 +185,12 @@ class TestZernikeComplete(unittest.TestCase):
         
         # RMS excluding piston (default)
         rms_no_piston = calculate_rms(coeffs, exclude_piston=True)
-        expected_no_piston = np.sqrt(np.mean([4, 9, 16, 25]))  # [2,3,4,5]^2
+        expected_no_piston = np.sqrt(np.sum([4, 9, 16, 25]))  # [2,3,4,5]^2
         self.assertAlmostEqual(rms_no_piston, expected_no_piston, places=10)
         
         # RMS including piston
         rms_with_piston = calculate_rms(coeffs, exclude_piston=False)
-        expected_with_piston = np.sqrt(np.mean([1, 4, 9, 16, 25]))  # [1,2,3,4,5]^2
+        expected_with_piston = np.sqrt(np.sum([1, 4, 9, 16, 25]))  # [1,2,3,4,5]^2
         self.assertAlmostEqual(rms_with_piston, expected_with_piston, places=10)
 
     def test_calculate_rms_edge_cases(self):
@@ -206,7 +198,7 @@ class TestZernikeComplete(unittest.TestCase):
         # Test with single coefficient
         single_coeff = np.array([5])
         rms = calculate_rms(single_coeff, exclude_piston=True)
-        self.assertEqual(rms, 5)  # Single coefficient case doesn't exclude piston
+        self.assertEqual(rms, 0)  # Solo pistón
         
         rms_no_exclude = calculate_rms(single_coeff, exclude_piston=False)
         self.assertEqual(rms_no_exclude, 5)
@@ -219,7 +211,7 @@ class TestZernikeComplete(unittest.TestCase):
         # Test with negative coefficients
         neg_coeffs = np.array([1, -2, 3, -4])
         rms = calculate_rms(neg_coeffs, exclude_piston=True)
-        expected = np.sqrt(np.mean([4, 9, 16]))  # [-2,3,-4]^2
+        expected = np.sqrt(np.sum([4, 9, 16]))  # [-2,3,-4]^2
         self.assertAlmostEqual(rms, expected, places=10)
 
     def test_calculate_rms_realistic_data(self):
@@ -250,10 +242,11 @@ class TestZernikeComplete(unittest.TestCase):
         # Calculate RMS excluding piston
         rms = calculate_rms(coeffs, exclude_piston=True)
         
-        # Calculate standard deviation of coefficients[1:] (should match RMS)
-        std_dev = np.std(coeffs[1:], ddof=0)  # Population std dev
-        
-        self.assertAlmostEqual(rms, std_dev, places=1)
+        # Parseval: integrar la fase en el disco, no la dispersión de coeficientes.
+        y, x = np.indices((401, 401)) - 200
+        disk = x*x + y*y <= 200**2
+        modes = zernike_polynomials(disk.shape, disk, 200, (200, 200), 20)
+        self.assertAlmostEqual(rms, np.std(coeffs @ modes[:, disk]), places=2)
 
     def test_integration_with_fit_zernike(self):
         """Test integration between fit_zernike and calculate_rms"""
