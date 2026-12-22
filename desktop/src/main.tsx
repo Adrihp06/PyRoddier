@@ -46,6 +46,7 @@ type Result = {
   pv: number;
   peak: number;
   wr_psf: boolean;
+  wr_available: boolean;
   psf_z4_extra_nm: number;
   diameter_px: number;
   elapsed: number;
@@ -106,7 +107,7 @@ function About() {
           <h3>Referencia para publicaciones</h3>
           <p>
             Hernández Padrón, A. PyRoddier: análisis del frente de onda mediante
-            el test de Roddier. Software, v1.1.1.
+            el test de Roddier. Software, v2.0.0.
           </p>
           <code>github.com/Adrihp06/PyRoddier</code>
           <p>© {author} · Licencia MIT</p>
@@ -606,22 +607,21 @@ function App() {
                           }}
                         />
                       </label>
-                      {r.coeff_nm.length === 22 &&
-                        Math.round(r.diameter_px / 2) <= 246 && (
-                          <label
-                            className="ml-auto"
-                            title="WinRoddier suma una vez más el Z4 ajustado, aunque ya esté activo. No modifica el OPD ni el RMS."
-                          >
-                            <input
-                              type="checkbox"
-                              checked={r.wr_psf}
-                              onChange={(e) =>
-                                render({ wr_psf: e.target.checked })
-                              }
-                            />
-                            PSF WinRoddier (+Z4)
-                          </label>
-                        )}
+                      {r.wr_available && (
+                        <label
+                          className="ml-auto"
+                          title="WinRoddier suma una vez más el Z4 ajustado, aunque ya esté activo. No modifica el OPD ni el RMS."
+                        >
+                          <input
+                            type="checkbox"
+                            checked={r.wr_psf}
+                            onChange={(e) =>
+                              render({ wr_psf: e.target.checked })
+                            }
+                          />
+                          PSF WinRoddier (+Z4)
+                        </label>
+                      )}
                       <label>
                         <input
                           type="checkbox"
@@ -798,7 +798,7 @@ function App() {
           ) : (
             <>
               <i className="on" />
-              Local · {r?.extraction?.native ? "CPU nativa" : "PyRoddier 1.1"}
+              Local · {r?.extraction?.native ? "CPU nativa" : "PyRoddier 2.0"}
             </>
           )}
         </span>

@@ -1,574 +1,76 @@
-# PyRoddier - Análisis de Aberraciones Ópticas con el Test de Roddier
+# PyRoddier 2.0
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![PyQt5](https://img.shields.io/badge/GUI-PyQt5-green.svg)](https://pypi.org/project/PyQt5/)
+**Análisis del frente de onda de un telescopio a partir de dos imágenes FITS.** PyRoddier aplica el test de Roddier a una toma intrafocal y otra extrafocal. Permite examinar el mapa de diferencia de camino óptico (OPD), los 22 coeficientes de Zernike, el interferograma y la función de dispersión puntual (PSF).
 
-**PyRoddier** es una aplicación de escritorio desarrollada para el análisis de aberraciones ópticas en telescopios mediante el **Test de Roddier**. Este software forma parte del **Trabajo de Fin de Máster del Máster de Astrofísica** desarrollado en colaboración con el **Instituto de Astrofísica de Andalucía (IAA-CSIC)**.
+**Autor: Adrián Hernández Padrón** · [Licencia MIT](LICENSE) · [Cómo citar](CITATION.cff) · [Memoria técnica en PDF](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/Memoria-PyRoddier-2.0.pdf)
 
-**Autor: Adrián Hernández Padrón** · [Cita académica](CITATION.cff) · [Memoria técnica](docs/memoria.md) · [Resultados numéricos](docs/resultados)
+![PyRoddier 2.0 con la pareja 0033/0017 del T150: frente de onda, interferograma y PSF](docs/resultados/Resultados.png)
 
-### PyRoddier Desktop 1.1.1
+## Descargar e instalar
 
-[Descargar la versión 1.1.1](https://github.com/Adrihp06/PyRoddier/releases/tag/v1.1.1) · [Instalar y compilar](desktop/README.md) · [Verificación de PSF e interferograma](docs/optica.md)
+El cálculo se realiza en tu equipo. Los instaladores incluyen el motor científico: **no necesitas instalar Python, Wine ni WinRoddier**.
 
-La interfaz Tauri + React abre FITS y OPD, reconstruye el frente de onda y compara los 22 coeficientes con un TXT de WinRoddier. No requiere Wine. El motor local de Fourier iterativo es independiente. La opción **PSF WinRoddier (+Z4)** reproduce la convención del programa original. Desmárcala para simular solo el frente activo. El color de pantalla no sustituye a los valores en el NPZ.
+| Sistema | Instalador de la versión 2.0.0 | Primer paso |
+|---|---|---|
+| Windows x64 | [Descargar .exe](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/PyRoddier_2.0.0_x64-setup.exe) | Ejecuta el instalador y abre PyRoddier desde Inicio. |
+| Linux x86-64 · Debian 13 / Ubuntu 24.04 | [Descargar .deb](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/PyRoddier_2.0.0_amd64.deb) | En la carpeta de descarga: `sudo apt install ./PyRoddier_2.0.0_amd64.deb`. |
+| macOS · Apple Silicon | [Descargar .dmg](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/PyRoddier_2.0.0_aarch64.dmg) | Abre la imagen de disco y arrastra PyRoddier a Aplicaciones. |
 
-Qt sigue disponible desde el código fuente para los motores alternativos. Las instrucciones históricas de Qt y del TFM que siguen no describen el instalador Desktop ni son la referencia matemática del motor iterativo: consulta la [memoria](docs/memoria.md). Para citar el software indica versión y motor.
+[Todos los archivos de la versión](https://github.com/Adrihp06/PyRoddier/releases/tag/v2.0.0) · [Sumas SHA-256](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/SHA256SUMS.txt) · [Requisitos y compilación](desktop/README.md)
 
-![Análisis de la pareja 0033/0017](docs/resultados/Resultados.png)
+Los instaladores no tienen firma comercial ni notarización de Apple. Windows o macOS pueden mostrar un aviso o bloquear la apertura. Los archivos «Source code» de GitHub son para desarrollo, no instaladores.
 
-## 📋 Tabla de Contenidos
+## Primera medición con datos del T150
 
-- [Acerca del Proyecto](#acerca-del-proyecto)
-- [El Test de Roddier](#el-test-de-roddier)
-- [Características Principales](#características-principales)
-- [Tecnologías Utilizadas](#tecnologías-utilizadas)
-- [Descarga Rápida (Para Usuarios Finales)](#-descarga-rápida-para-usuarios-finales)
-- [Instalación para Desarrollo](#-instalación-para-desarrollo)
-- [Uso de la Aplicación](#uso-de-la-aplicación)
-- [Estructura del Proyecto](#estructura-del-proyecto)
-- [Algoritmos Implementados](#algoritmos-implementados)
-- [Tests y Cobertura](#tests-y-cobertura)
-- [Documentación](#documentación)
-- [Desarrollo](#desarrollo)
-- [Licencia](#licencia)
-- [Contacto](#contacto)
+1. Descarga los FITS originales [Intrafocal-0033R.fit](https://raw.githubusercontent.com/Adrihp06/PyRoddier/v2.0.0/images/Intrafocal-0033R.fit) y [Extrafocal-0017R.fit](https://raw.githubusercontent.com/Adrihp06/PyRoddier/v2.0.0/images/Extrafocal-0017R.fit).
+2. En **Tomas**, abre cada archivo en su panel. No recortes ni gires las imágenes: el programa orienta la extrafocal.
+3. Selecciona **T150**: apertura 1500 mm, focal 12 000 mm, píxel físico 13,5 µm, binning 1×1 y longitud de onda de referencia 555 nm. Pulsa **Reconstruir frente**.
+4. Con los modos iniciales deben aparecer **23 301 puntos, RMS 353,45 nm, pico a valle 2201,47 nm y pico PSF/ideal 6,00 %**. Pulsa sobre una imagen para ampliarla.
+5. En **Zernike**, activa o excluye términos y el residuo. Para comparar, abre el TXT de WinRoddier de esa misma pareja. **Exportar resultados** guarda matrices NPZ, metadatos JSON, imágenes PNG y, si hay descomposición modal, un CSV.
 
-## 🔭 Acerca del Proyecto
+![Preparación de las dos tomas y perfil T150](docs/resultados/Tomas.png)
 
-**Documentación científica:** [guía del motor, ecuaciones, auditoría y reproducción](docs/motor.md).
+### Qué significa la PSF que se muestra
 
-**Comparar con WinRoddier 3.0:** [motores, uso en Linux, validación y límites](docs/winroddier.md).
-El modo Wine ejecuta el programa original. **Fourier iterativo · Python** reconstruye sin Wine
-y permite comparar los 22 coeficientes con un TXT de WinRoddier desde Resultados.
-**Fourier · experimental** conserva el método anterior. [Validación y errores por modo](docs/motor.md).
-Para abrir una medición ya exportada no hace falta Wine: **Abrir OPD** o
-`python -m src.main /ruta/front.opd`.
+La vista inicial **PSF WinRoddier (+Z4)** suma el desenfoque ajustado a la fase de difracción, incluso si Z4 ya está activo. No modifica el OPD, el RMS ni el interferograma. Desmarca la opción para estudiar únicamente el frente seleccionado. **PSF ideal** usa la misma máscara con fase nula. El cociente entre picos muestreados no es una medición experimental del Strehl.
 
-**PyRoddier** es una herramienta especializada para la caracterización de aberraciones ópticas en sistemas telescópicos mediante el análisis de imágenes intra y extra-focales. La aplicación implementa algoritmos avanzados de procesamiento de imágenes astronómicas y descomposición en polinomios de Zernike para la evaluación cuantitativa de la calidad óptica.
+El interferograma inicial usa ocho franjas verticales y dos haces de igual intensidad. Para realizar mediciones usa las matrices de la exportación, no los colores del PNG. [Convenciones de imagen y comparación visual](docs/optica.md).
 
-### Contexto Académico
-- **Proyecto**: Trabajo de Fin de Máster
-- **Programa**: Máster en Astrofísica
-- **Institución**: Universidad de Granada en colaboración con IAA-CSIC
-- **Autor**: Adrián Hernández Padrón
-- **Año**: 2025
+## Comparación con WinRoddier 3.0
 
-## 🌟 El Test de Roddier
+Se contrastó el motor empaquetado para Linux con el programa original bajo Wine. El motor de PyRoddier solo recibió los FITS y los parámetros del instrumento. Se verificaron **14 casos, 307 414 puntos de pupila y 308 coeficientes** sin interpolar los mapas ni ajustar su amplitud.
 
-El **Test de Roddier** es una técnica de análisis de frente de onda que utiliza imágenes desenfocadas (intra y extra-focales) para determinar las aberraciones ópticas de un sistema telescópico. Esta técnica permite:
+| Magnitud | Mayor diferencia observada |
+|---|---:|
+| RMS | 0,000612 nm o menos |
+| Pico a valle | 0,005531 nm o menos |
+| OPD en un punto | 0,008192 nm o menos |
+| Coeficientes Z2–Z22 | 0,004172 nm o menos |
+| PSF, error puntual respecto al pico original | 0,001631 % o menos |
+| Interferograma, escala 0–1 | 0,00004048 o menos |
 
-- **Medición directa del frente de onda** sin necesidad de sensores especializados
-- **Caracterización completa de aberraciones** mediante descomposición en polinomios de Zernike
-- **Evaluación de la calidad óptica** del sistema telescópico
-- **Diagnóstico de problemas** en la óptica del telescopio
+En las dos parejas temporales del T150 la PSF aberrada coincide píxel a píxel a tamaño nativo. En el conjunto completo difieren 50 de 475 756 píxeles, como máximo un nivel por canal de 255. Los datos incluyen nueve parejas sintéticas, dos parejas temporales del T150, dos cruces de las mismas exposiciones y un ejemplo oficial. **No son 14 observaciones independientes.** La comparación mide compatibilidad de software, no exactitud física universal.
 
-### Principio Físico
+[Protocolo y límites](docs/paridad-2.md) · [Resultados por caso](docs/resultados/v2/Compatibilidad.csv) · [Los 308 coeficientes](docs/resultados/v2/Modos.csv) · [Excel](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/WinRoddier-3-vs-PyRoddier-2.xlsx) · [Datos de validación](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/Validacion-2.0.zip)
 
-El método se basa en la relación entre las aberraciones del frente de onda y los patrones de intensidad observados en imágenes desenfocadas:
+## Documentación y desarrollo
 
-```
-Δφ(x,y) = k * (I_extra(x,y) - I_intra(x,y)) / (I_extra(x,y) + I_intra(x,y))
+- [Memoria técnica](docs/memoria.md): de la adquisición y extracción de la pupila a la inversión, el filtrado y la exportación.
+- [Motor científico](docs/motor.md) y [referencia WinRoddier](docs/winroddier.md): métodos, diferencias entre motores y reproducción de los ensayos.
+- [Guía de escritorio](desktop/README.md): compilación de Tauri 2, React y TypeScript, sesión local Python y aceleración C++20. La interfaz Qt se mantiene desde el código fuente para los motores alternativos.
+- [Propuestas para la versión 2.1](docs/plan-2.1.md) y [seguimiento de incidencias](https://github.com/Adrihp06/PyRoddier/issues).
+
+Para ejecutar las pruebas desde la raíz con [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv sync --frozen --extra dev --python 3.12
+uv run --frozen --extra dev python -m pytest -q
 ```
 
-Donde:
-- `Δφ(x,y)` es la fase del frente de onda
-- `I_extra` e `I_intra` son las intensidades extra e intra-focales
-- `k` es una constante relacionada con la distancia de desenfoque
+La prueba completa del T150 requiere compilar antes el acelerador con `uv run --frozen --extra dev python desktop/build_engine.py --native-only`. En Linux sin pantalla, usa `QT_QPA_PLATFORM=offscreen`.
 
-## ✨ Características Principales
+## Autoría y origen académico
 
-### 🖥️ Interfaz Gráfica Avanzada
-- **GUI intuitiva** desarrollada en PyQt5
-- **Visualización en tiempo real** de resultados
-- **Configuración flexible** de parámetros del telescopio
-- **Exportación de resultados** en múltiples formatos
+**Adrián Hernández Padrón** desarrolló PyRoddier a partir de su [TFM de Astrofísica](docs/TFM_Astrofisica.pdf) en la Universidad de Granada, en colaboración con el Instituto de Astrofísica de Andalucía (IAA-CSIC). El TFM y su [presentación](docs/Presentacion_PyRoddier.pdf) documentan el origen del proyecto, no la implementación numérica actual. Para citar resultados indica la versión, el motor, la selección de modos y la procedencia de las observaciones.
 
-### 🔬 Análisis Científico Completo
-- **Procesamiento de imágenes FITS** astronómicas
-- **Alineación automática** de imágenes intra/extra-focales
-- **Generación de máscaras anulares** adaptativas
-- **Cálculo del frente de onda** mediante algoritmo de Roddier
-- **Descomposición en polinomios de Zernike** hasta 28 términos
-- **Cálculo de RMS** del error de frente de onda
-- **Generación de PSF teórica** y análisis de interferogramas
-
-### 📊 Visualización y Análisis
-- **Mapas 2D del frente de onda** con colormap personalizable
-- **Histogramas de coeficientes de Zernike** con codificación por colores
-- **Visualización de la PSF** en escala lineal y logarítmica
-- **Análisis interactivo** con selección de modos de Zernike
-- **Exportación de gráficos** en alta resolución
-
-### ⚙️ Funcionalidades Técnicas
-- **Configuración automática** de parámetros ópticos
-- **Validación robusta** de datos de entrada
-- **Manejo de errores** elegante y informativo
-- **Procesamiento optimizado** para imágenes de gran tamaño
-- **Guardado de configuraciones** y sesiones de trabajo
-
-## 🛠️ Tecnologías Utilizadas
-
-### Lenguajes y Frameworks
-- **Python 3.11+** - Lenguaje principal
-- **PyQt5** - Interfaz gráfica de usuario
-- **NumPy** - Computación numérica
-- **SciPy** - Algoritmos científicos
-- **Matplotlib** - Visualización de datos
-
-### Bibliotecas Especializadas
-- **Astropy** - Manejo de datos astronómicos (FITS)
-- **PIL (Pillow)** - Procesamiento de imágenes
-- **PyInstaller** - Generación de ejecutables
-
-### Algoritmos Implementados
-- **Transformada de Fourier** para alineación de imágenes
-- **Polinomios de Zernike** hasta 28 términos
-- **Mínimos cuadrados** para ajuste de coeficientes
-- **Algoritmo de Roddier** para cálculo de frente de onda
-- **Generación de PSF** mediante transformada de Fourier
-
-## 📦 Descarga Rápida (Para Usuarios Finales)
-
-**¿Solo quieres usar la aplicación?** No necesitas instalar Python ni dependencias.
-
-👉 **[Descarga el ejecutable para tu sistema operativo](https://github.com/Adrihp06/PyRoddier/releases/latest)**
-
-- 🪟 **Windows**: Descarga el ZIP, extrae y ejecuta
-- 🍎 **macOS**: Descarga el ZIP, extrae y abre la aplicación
-- 🐧 **Linux**: Descarga el TAR.GZ, extrae y ejecuta
-
-> **Nota**: Las instrucciones de instalación manual siguientes son **solo para desarrolladores** que quieran modificar el código fuente.
-
----
-
-## 🚀 Instalación para Desarrollo
-
-### Requisitos del Sistema
-- **Python 3.11 o superior**
-- **Sistema operativo**:
-  - ✅ **macOS 10.14+** (Totalmente soportado, incluyendo Apple Silicon)
-  - ✅ **Linux Ubuntu 18+** (Totalmente soportado)
-  - ⚠️ **Windows 10+** (Soportado con configuración especial - ver abajo)
-- **RAM**: Mínimo 4GB, recomendado 8GB
-- **Espacio en disco**: 500MB para instalación completa
-
-> **Nota para usuarios de Windows**: Debido a limitaciones en PyQt5-Qt5, la instalación en Windows requiere
-> pasos adicionales. Ver la sección [Instalación en Windows](#instalación-en-windows) más abajo.
-
-### Instalación con uv (Recomendado) ⚡
-
-**[uv](https://github.com/astral-sh/uv)** es un gestor de paquetes ultrarrápido para Python. Recomendamos este método por su velocidad y reproducibilidad.
-
-1. **Instalar uv** (si no lo tienes):
-```bash
-# macOS/Linux
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Windows (PowerShell)
-powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-
-2. **Clonar el repositorio**:
-```bash
-git clone https://github.com/Adrihp06/PyRoddier.git
-cd PyRoddier
-```
-
-3. **Sincronizar dependencias** (crea automáticamente el entorno virtual):
-
-**macOS y Linux:**
-```bash
-uv sync --all-extras
-```
-
-**Windows:**
-```powershell
-# Instalación especial para Windows (requiere versiones específicas de PyQt5)
-uv sync --all-extras --no-build
-uv pip install --force-reinstall "PyQt5==5.15.9" "PyQt5-Qt5==5.15.2" "PyQt5-sip<13,>=12.11"
-```
-
-4. **Ejecutar la aplicación**:
-
-**macOS y Linux:**
-```bash
-uv run python src/main.py
-```
-
-**Windows:**
-```powershell
-# Activar el entorno virtual y ejecutar
-.venv\Scripts\python.exe src\main.py
-```
-
-### Instalación en Windows (Solo Desarrollo)
-
-> ⚠️ **Usuarios finales**: Si solo quieres usar la aplicación, [descarga el ejecutable](https://github.com/Adrihp06/PyRoddier/releases/latest) en lugar de seguir estas instrucciones.
-
-**Esta sección es solo para desarrolladores que quieran modificar el código en Windows.**
-
-Debido a limitaciones en PyQt5-Qt5 (no hay wheels para Windows en versiones recientes),
-los desarrolladores en Windows necesitan instalar versiones específicas.
-
-#### Opción 1: Script Automático (Recomendado)
-
-```powershell
-# Clonar el repositorio
-git clone https://github.com/Adrihp06/PyRoddier.git
-cd PyRoddier
-
-# Ejecutar script de instalación automática
-.\install_windows.ps1
-
-# El script instalará todo automáticamente
-```
-
-#### Opción 2: Instalación Manual
-
-```powershell
-# Después de clonar el repositorio
-cd PyRoddier
-
-# Instalar uv si no lo tienes
-powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
-
-# Instalar dependencias con versiones compatibles con Windows
-uv sync --all-extras --no-build
-uv pip install --force-reinstall "PyQt5==5.15.9" "PyQt5-Qt5==5.15.2" "PyQt5-sip<13,>=12.11"
-
-# Ejecutar (NO usar 'uv run' en Windows)
-.venv\Scripts\python.exe src\main.py
-
-# Para ejecutar tests
-.venv\Scripts\python.exe -m pytest
-```
-
-> **⚠️ Importante**: En Windows, NO uses `uv run` después de la instalación manual de PyQt5.
-> Usa directamente el Python del entorno virtual (`.venv\Scripts\python.exe`).
-
-**Alternativa**: Usar WSL2 (Windows Subsystem for Linux) para una experiencia sin problemas.
-Ver `docs/WINDOWS_INSTALL.md` para más detalles.
-
-### Instalación Tradicional (pip)
-
-1. **Clonar el repositorio**:
-```bash
-git clone https://github.com/Adrihp06/PyRoddier.git
-cd PyRoddier
-```
-
-2. **Crear entorno virtual**:
-```bash
-python -m venv venv
-source venv/bin/activate  # En Linux/macOS
-# o
-venv\Scripts\activate     # En Windows
-```
-
-3. **Instalar dependencias**:
-```bash
-pip install -e .
-```
-
-4. **Ejecutar la aplicación**:
-```bash
-python src/main.py
-```
-
-### Instalación de Ejecutable (Próximamente)
-
-Se proporcionarán ejecutables precompilados para Windows, macOS y Linux a través de las releases de GitHub.
-
-## 📖 Uso de la Aplicación
-
-### 1. Cargar Imágenes
-- **Intra-focal**: Imagen tomada antes del foco
-- **Extra-focal**: Imagen tomada después del foco
-- Formatos soportados: FITS, TIFF, PNG, JPG
-
-### 2. Configurar Parámetros del Telescopio
-- **Apertura**: Diámetro del espejo primario (mm)
-- **Distancia focal**: Longitud focal del telescopio (mm)
-- **Tamaño de píxel**: Tamaño físico del píxel del detector (μm)
-- **Obstrucción central**: Diámetro del espejo secundario (mm)
-
-### 3. Ejecutar el Test de Roddier
-- Seleccionar región de interés (ROI)
-- Configurar parámetros del algoritmo
-- Ejecutar análisis completo
-
-### 4. Analizar Resultados
-- **Visualizar frente de onda** reconstruido
-- **Examinar coeficientes de Zernike** individuales
-- **Evaluar calidad óptica** mediante RMS
-- **Exportar resultados** para análisis posterior
-
-### Ejemplo de Uso Básico
-
-```python
-import numpy as np
-from src.core.roddier import reconstruct_modes
-from src.core.optical_preprocessing import preprocess_roddier
-
-# Recortes de igual tamaño, extra aún sin girar. Paso efectivo en µm.
-signal, mask, center, radius, dz, intensity = preprocess_roddier(
-    intra_image, extra_image[::-1, ::-1], apertura=900, focal=7200,
-    pixel_scale=15, return_intensity=True
-)
-coeffs, base = reconstruct_modes(
-    signal, mask, wavelength_nm=555, dz_mm=dz, pixel_size_um=15,
-    center=center, radius=radius, intensity=intensity, max_order=23
-)
-wavefront = np.einsum("i,ijk->jk", coeffs, base)
-rms_error = wavefront[mask].std()
-print(f"RMS del frente de onda: {rms_error:.4f} λ")
-```
-
-## 📁 Estructura del Proyecto
-
-```
-PyRoddier/
-├── src/                          # Código fuente principal
-│   ├── core/                     # Algoritmos científicos core
-│   │   ├── roddier.py           # Implementación del algoritmo de Roddier
-│   │   ├── zernike.py           # Polinomios de Zernike y ajuste
-│   │   ├── optical_preprocessing.py  # Preprocesamiento de imágenes
-│   │   ├── psf.py               # Cálculo de PSF
-│   │   ├── interferometry.py    # Análisis de interferogramas
-│   │   └── telescope.py         # Gestión de parámetros del telescopio
-│   ├── gui/                     # Interfaz gráfica
-│   │   ├── main_window.py       # Ventana principal
-│   │   └── dialogs/             # Diálogos especializados
-│   │       ├── roddiertest.py   # Diálogo de configuración del test
-│   │       ├── roddiertestresults.py  # Visualización de resultados
-│   │       └── config_dialog.py # Configuración general
-│   ├── common/                  # Utilidades comunes
-│   │   ├── utils.py            # Funciones de utilidad
-│   │   └── config.py           # Gestión de configuración
-│   └── main.py                 # Punto de entrada de la aplicación
-├── tests/                      # Suite de tests
-│   ├── core/                   # Tests de algoritmos core
-│   ├── gui/                    # Tests de interfaz gráfica
-│   └── utils/                  # Tests de utilidades
-├── icons/                      # Iconos de la aplicación
-├── images/                     # Imágenes de ejemplo y resultados
-├── docs/                       # Documentación del proyecto
-│   ├── Presentacion_PyRoddier.pdf    # Presentación del proyecto
-│   └── TFM_Astrofisica.pdf           # Memoria completa del TFM
-├── requirements.txt            # Dependencias de Python
-├── pyroddier.spec             # Configuración de PyInstaller
-└── README.md                  # Este archivo
-```
-
-## 🧮 Algoritmos Implementados
-
-### 1. Algoritmo de Roddier
-**Archivo**: `src/core/roddier.py`
-
-Inversión modal lineal de curvatura para planos simétricos a ±d. La entrada es
-extra girada menos intra tras restar el fondo, alinear y normalizar cada flujo
-a uno; **no** es la antigua diferencia dividida por la media local. La integral
-ponderada de gradientes conserva la señal de los bordes sin imponer un
-rectángulo periódico. El mapa se expresa en ondas con dz_mm, o sin calibrar
-si se omite. La GUI usa el tamaño de píxel físico multiplicado por el binning.
-
-[Validación sintética y contraste con el TFM](docs/validacion.md).
-
-### 2. Polinomios de Zernike
-**Archivo**: `src/core/zernike.py`
-
-Hasta 28 términos de Noll (23 por defecto):
-
-- **Normalización en disco completo** y evaluación sobre la pupila observada
-- **Ajuste por mínimos cuadrados** de coeficientes
-- **Cálculo de RMS** excluyendo término de pistón
-- **Reconstrucción del frente de onda** a partir de coeficientes
-
-### 3. Preprocesamiento Óptico
-**Archivo**: `src/core/optical_preprocessing.py`
-
-Pipeline completo de preprocesamiento:
-
-- **Alineación de imágenes** mediante correlación cruzada
-- **Generación automática de máscaras** anulares
-- **Estimación de parámetros** de desenfoque
-- **Normalización y filtrado** de datos
-
-### 4. Cálculo de PSF
-**Archivo**: `src/core/psf.py`
-
-Generación de función de dispersión puntual:
-
-```python
-def calculate_psf(wavefront, pupila_mask, wavelength=556):
-    """
-    Calcula la PSF a partir del frente de onda
-    
-    Returns:
-        PSF: Función de dispersión puntual normalizada
-        PSF_log: PSF en escala logarítmica
-    """
-```
-
-## 🔬 Tests y Cobertura
-
-El proyecto cuenta con una suite comprehensiva de tests unitarios y de integración:
-
-### Cobertura de Tests
-- **Módulos Core**: ~90% de cobertura
-- **Algoritmos**: Tests exhaustivos con casos edge
-- **GUI**: Tests de funcionalidad básica
-- **Integración**: Tests end-to-end del pipeline completo
-
-### Ejecutar Tests
-
-```bash
-# Ejecutar todos los tests
-python -m unittest discover -s tests
-
-# Ejecutar tests específicos
-python -m unittest tests.core.test_roddier_calculations
-python -m unittest tests.core.test_zernike_complete
-
-# Generar reporte de cobertura (si coverage está instalado)
-coverage run -m unittest discover -s tests
-coverage report -m
-coverage html  # Genera reporte HTML
-```
-
-### Tipos de Tests Implementados
-
-1. **Tests Unitarios**: Verificación de funciones individuales
-2. **Tests de Integración**: Validación del pipeline completo
-3. **Tests de Robustez**: Manejo de casos edge y errores
-4. **Tests de Performance**: Verificación de tiempo de ejecución
-5. **Tests de GUI**: Validación básica de la interfaz
-
-## 📚 Documentación
-
-### Documentos Académicos
-- **`docs/TFM_Astrofisica.pdf`**: Memoria completa del Trabajo de Fin de Máster
-- **`docs/Presentacion_PyRoddier.pdf`**: Presentación del proyecto
-
-### Documentación Técnica
-- **Docstrings**: Documentación completa en código fuente
-- **Comments**: Explicaciones detalladas de algoritmos complejos
-- **README**: Guía de usuario y desarrollador (este documento)
-
-### Referencias Científicas
-
-El proyecto se basa en las siguientes publicaciones científicas:
-
-1. **Roddier, F.** (1988). "Curvature sensing and compensation: a new concept in adaptive optics"
-2. **Noll, R.J.** (1976). "Zernike polynomials and atmospheric turbulence"
-3. **Malacara, D.** (2007). "Optical Shop Testing"
-
-## 🔧 Desarrollo
-
-### Configuración del Entorno de Desarrollo
-
-```bash
-# Instalar dependencias de desarrollo
-pip install -r requirements.txt
-pip install coverage pytest black flake8
-
-# Configurar pre-commit hooks (opcional)
-pre-commit install
-```
-
-### Estándares de Código
-- **Style Guide**: PEP 8
-- **Docstrings**: Google Style
-- **Type Hints**: Recomendado para funciones core
-- **Testing**: Mínimo 80% de cobertura para nuevo código
-
-### Contribuir al Proyecto
-
-1. **Fork** el repositorio
-2. **Crear rama** de feature (`git checkout -b feature/nueva-funcionalidad`)
-3. **Implementar cambios** siguiendo estándares de código
-4. **Añadir tests** para nueva funcionalidad
-5. **Verificar** que todos los tests pasan
-6. **Commit** con mensaje descriptivo
-7. **Push** a la rama (`git push origin feature/nueva-funcionalidad`)
-8. **Abrir Pull Request**
-
-### Roadmap de Desarrollo
-
-- [ ] **v2.0**: Soporte para múltiples longitudes de onda
-- [ ] **v2.1**: Análisis de aberraciones cromáticas
-- [ ] **v2.2**: Integración con sistemas de óptica adaptativa
-- [ ] **v2.3**: API REST para procesamiento remoto
-- [ ] **v3.0**: Soporte para telescopios segmentados
-
-## 📊 Rendimiento y Especificaciones
-
-### Benchmarks Típicos
-- **Imágenes 512x512**: ~2-5 segundos de procesamiento
-- **Imágenes 1024x1024**: ~8-15 segundos de procesamiento
-- **Imágenes 2048x2048**: ~30-60 segundos de procesamiento
-
-### Limitaciones Conocidas
-- **Tamaño máximo de imagen**: Limitado por RAM disponible
-- **Precisión numérica**: Dependiente de la calidad de las imágenes de entrada
-- **Longitud de onda**: Optimizado para banda V (556 nm)
-
-## 📄 Licencia
-
-Este proyecto está licenciado bajo la **Licencia MIT**. Consulta el archivo [LICENSE](LICENSE) para más detalles.
-
-```
-MIT License
-
-Copyright (c) 2025 Adrián Hernández Padrón
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-```
-
-## 📧 Contacto y Soporte
-
-### Autor
-**Adrián Hernández Padrón**
-- 📧 Email: adrianhdezp10@gmail.com
-- 🐙 GitHub: [@Adrihp06](https://github.com/Adrihp06)
-- 🔗 LinkedIn: [Adrián Hernández Padrón](https://linkedin.com/in/adrianhernandezpadron)
-
-### Institución
-**Instituto de Astrofísica de Andalucía (IAA-CSIC)**
-- 🌐 Web: [www.iaa.es](https://www.iaa.es)
-- 📍 Dirección: Glorieta de la Astronomía s/n, 18008 Granada, España
-
-### Soporte
-- **Issues**: [GitHub Issues](https://github.com/Adrihp06/PyRoddier/issues)
-- **Discusiones**: [GitHub Discussions](https://github.com/Adrihp06/PyRoddier/discussions)
-- **Email**: Para consultas específicas o colaboraciones académicas
-
----
-
-## 🏆 Agradecimientos
-
-Especial agradecimiento a:
-- **Instituto de Astrofísica de Andalucía (IAA-CSIC)** por el apoyo institucional
-- **Máster de Astrofísica de la Universidad de Granada** por el marco académico
-- **Comunidad científica** por las referencias y algoritmos base
-- **Desarrolladores de código abierto** por las herramientas utilizadas
-
----
-
-<div align="center">
-
-**PyRoddier** - Análisis Profesional de Aberraciones Ópticas para Astronomía
-
-[⭐ Star](https://github.com/Adrihp06/PyRoddier) | [🐛 Report Bug](https://github.com/Adrihp06/PyRoddier/issues) | [✨ Request Feature](https://github.com/Adrihp06/PyRoddier/issues)
-
-</div>
+El programa [WinRoddier](https://www.astrosurf.com/tests/roddier/projet.html) es una referencia externa y no se redistribuye con PyRoddier.

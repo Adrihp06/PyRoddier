@@ -17,7 +17,7 @@ from src.core.extraction import extraction_level, chord_geometry
 from src.core.interferometry import calculate_interferogram
 from src.core.iterative import reconstruct_iterative
 from src.core.psf import calculate_psf
-from src.core.reference_optics import reference_psf, reference_rgb
+from src.core.reference_optics import reference_psf, reference_rgb, supports_reference_psf
 from src.core.winroddier import load_reference, read_coefficients
 
 
@@ -43,8 +43,6 @@ def url(image):
 
 def preview(frame, extra):
     oriented = frame[::-1, ::-1] if extra else frame
-    if not np.isfinite(frame).all():
-        raise ValueError('El FITS contiene muestras no finitas.')
     try:
         level = extraction_level(frame)
         (cx, cy), radius = chord_geometry(oriented, level)
@@ -137,7 +135,8 @@ class Session:
         horizontal = bool(params.get('horizontal', False))
         inter = calculate_interferogram(wave, fringes, intensity, mask, diameter=diameter,
                                         center=q['center'], horizontal=horizontal)
-        compatible = bool(params.get('wr_psf', True)) and len(c) == 23 and round(q['R_out']) <= 246
+        can_compare = supports_reference_psf(q['R_out'], q['center'], len(c), q['aggregate'])
+        compatible = bool(params.get('wr_psf', True)) and can_compare
         if compatible:
             z4 = c[3]*q['zernike_base'][3]
             raw, ideal_peak, n = reference_psf(wave, mask, q['center'], q['R_out'], z4)
@@ -178,7 +177,7 @@ class Session:
                        samples=len(samples), obstruction=q.get('obstruction'),
                        active=active, names=list(q['mode_names']), coeff_nm=(c[:-1]*wl).tolist(),
                        rms=float(samples.std()), pv=hi-lo, lo=lo, hi=hi, peak=float(psf.max()),
-                       wr_psf=compatible, psf_fft=n, psf_display='linear_minmax' if compatible else 'db_ideal', psf_z4_extra_nm=float(c[3]*wl) if compatible else 0.,
+                       wr_psf=compatible, wr_available=can_compare, psf_fft=n, psf_display='linear_minmax' if compatible else 'db_ideal', psf_z4_extra_nm=float(c[3]*wl) if compatible else 0.,
                        fringes=fringes, intensity=intensity, horizontal=horizontal)
         self.last = metrics, images, dict(waves=wave, mask=mask, wavelength_nm=wl,
                                         interferogram=inter, psf_db=db, **extra)

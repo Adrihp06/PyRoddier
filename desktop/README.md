@@ -1,12 +1,16 @@
-# PyRoddier Desktop 1.1.1
+# PyRoddier Desktop 2.0.0
 
-Adrián Hernández Padrón · MIT · [Descargas](https://github.com/Adrihp06/PyRoddier/releases/tag/v1.1.1)
+[Validación del paquete 2.0.0 frente a WinRoddier 3.0](../docs/paridad-2.md).
 
-Usa el instalador de tu sistema si aparece entre los archivos publicados, no el ZIP automático «Source code». Verifica su SHA-256 frente a `SHA256SUMS.txt`. Los instaladores no cuentan con firma comercial ni notarización de Apple.
+Adrián Hernández Padrón · MIT · [Descargas](https://github.com/Adrihp06/PyRoddier/releases/tag/v2.0.0)
 
-- **Linux x86-64**: Debian 13 o Ubuntu 24.04 con GTK 3 y WebKitGTK 4.1. Desde la carpeta descargada: `sudo apt install ./PyRoddier_1.1.1_amd64.deb`. Abre PyRoddier desde el menú o ejecuta `pyroddier`. Para desinstalar: `sudo apt remove py-roddier`.
+Usa el instalador de tu sistema, no el ZIP automático «Source code». Verifica su SHA-256 frente a `SHA256SUMS.txt`. Los instaladores no cuentan con firma comercial ni notarización de Apple.
+
+- **Linux x86-64**: Debian 13 o Ubuntu 24.04 con GTK 3 y WebKitGTK 4.1. Desde la carpeta descargada: `sudo apt install ./PyRoddier_2.0.0_amd64.deb`. Abre PyRoddier desde el menú o ejecuta `pyroddier`. Para desinstalar: `sudo apt remove py-roddier`.
 - **Windows x64**: el instalador NSIS usa WebView2. Abre el `.exe` y después PyRoddier desde Inicio.
 - **macOS Apple Silicon**: en el `.dmg`, arrastra PyRoddier a Aplicaciones. La política de seguridad del equipo puede impedir abrir una aplicación sin notarizar.
+
+Para comprobar el archivo descargado, compara su huella con la línea correspondiente de [SHA256SUMS.txt](https://github.com/Adrihp06/PyRoddier/releases/download/v2.0.0/SHA256SUMS.txt). En PowerShell usa `Get-FileHash .\PyRoddier_2.0.0_x64-setup.exe -Algorithm SHA256`; en Linux, `sha256sum PyRoddier_2.0.0_amd64.deb`; en macOS, `shasum -a 256 PyRoddier_2.0.0_aarch64.dmg`.
 
 ## Primera medición
 

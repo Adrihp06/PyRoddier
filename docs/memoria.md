@@ -1,8 +1,8 @@
-# PyRoddier 1.1 · Memoria técnica del procesamiento óptico
+# PyRoddier 2.0 · Memoria técnica del procesamiento óptico
 
 **Autor: Adrián Hernández Padrón.** Origen académico: TFM de Astrofísica, Universidad de Granada, en colaboración con el Instituto de Astrofísica de Andalucía (IAA-CSIC). Código abierto bajo licencia MIT.
 
-Versión 1.1.1 · De dos imágenes desenfocadas a una diferencia de camino óptico. Instrumento de trabajo: T150. Referencia de compatibilidad: WinRoddier 3.0. El capítulo de ejemplo usa la implementación Python, sin ejecutar el programa de referencia.
+Versión 2.0.0 · De dos imágenes desenfocadas a una diferencia de camino óptico. Instrumento de trabajo: T150. Referencia de compatibilidad: WinRoddier 3.0. El capítulo de ejemplo usa la implementación Python, sin ejecutar el programa de referencia.
 
 ## 1. Objeto y guía de lectura
 
@@ -10,7 +10,7 @@ Una estrella desenfocada ilumina una superficie parecida a la pupila del telesco
 
 No se está fotografiando la superficie del espejo. La medida incluye el sistema óptico, la atmósfera y el detector. Una altura de camino óptico no es directamente una altura de material a retirar. Tampoco es posible recuperar un pistón absoluto a partir de intensidades.
 
-**Recorrido de la memoria.** 2: adquisición, instalación y control. 3: FITS, ejes y registro. 4: señal, geometría y unidades. 5: inversión espectral. 6: compensación. 7: Zernike y métricas. 8: imagen focal e interferencia. 9: ejemplo completo. 10: datos exportados. 11: alternativas. 12: validación, incertidumbre y mantenimiento. La sección 13 documenta la interfaz Tauri y sus diferencias con la ruta Qt. El anexo de auditoría describe la reconstrucción histórica, las discrepancias anteriores y las pruebas de cada motor.
+**Recorrido de la memoria.** 2: adquisición, instalación y control. 3: FITS, ejes y registro. 4: señal, geometría y unidades. 5: inversión espectral. 6: compensación. 7: Zernike y métricas. 8: imagen focal e interferencia. 9: ejemplo completo. 10: datos exportados. 11: alternativas. 12: validación, incertidumbre y mantenimiento. Las secciones 13 y 14 documentan la edición de escritorio y sus exportaciones. La sección 15 resume el contraste directo con WinRoddier 3.0.
 
 **Cadena de cálculo.** FITS intra y extra → niveles del sensor → orientación común → cuerdas y centrado → unión y señal → inversión y compensación → suma de frentes → selección anular → ajuste y residuo → filtro interactivo → OPD, PSF e interferograma. La rama de pantalla no modifica los valores del sensor.
 
@@ -22,11 +22,13 @@ No se está fotografiando la superficie del espejo. La medida incluye el sistema
 
 La aplicación no aplica automáticamente un máster de bias, dark o flat, ni corrige píxeles calientes o saturación. Si se calibra, hacerlo de forma coherente en ambos planos y conservar los originales y el procedimiento. La calibración altera la señal; para cotejar programas proporcionar exactamente los mismos archivos a ambos.
 
-**Instalación desde código.** En la raíz del proyecto, con uv, ejecutar `uv sync --frozen --extra dev --python 3.12` y después `uv run --no-sync pyroddier`. Alternativamente instalar el wheel en un entorno virtual con `python -m pip install ruta_al_archivo.whl` y ejecutar `pyroddier`. El programa requiere un escritorio gráfico y las bibliotecas de plataforma de Qt. `pyroddier --smoke-test` abre brevemente la ventana, comprueba los iconos y termina. No equivale a analizar una pareja.
+**Escritorio 2.0.** Instalar el paquete del sistema desde la publicación v2.0.0 en GitHub. Abrir «Tomas», cargar las dos imágenes originales, seleccionar el perfil y pulsar «Reconstruir frente». El motor está incluido. Las secciones 13 y 14 describen esta ruta.
 
-**Operación.** Abrir Configuración, elegir carpetas de imágenes y salida y guardar un perfil. Abrir la toma intra en su panel y la extra en el suyo. Centrar desplaza la vista, no los píxeles científicos. Ctrl + rueda cambia el zoom. Ctrl + Intro abre el test. Elegir expresamente «Fourier iterativo · Python», revisar apertura, focal, tamaño de píxel, binning y λ, y ejecutar. Para el caso de esta memoria usar 1500 mm, 12000 mm, 13,5 µm, 1×1 y 555 nm. La referencia de 555 nm es una convención de comparación, no una medición de la longitud efectiva del filtro R.
+**Edición Qt desde código.** En la raíz del proyecto, con uv, ejecutar `uv sync --frozen --extra dev --python 3.12` y después `uv run --no-sync pyroddier`. Alternativamente instalar el wheel en un entorno virtual con `python -m pip install ruta_al_archivo.whl` y ejecutar `pyroddier`. El programa requiere un escritorio gráfico y las bibliotecas de plataforma de Qt. `pyroddier --smoke-test` abre brevemente la ventana, comprueba los iconos y termina. No equivale a analizar una pareja.
 
-El archivo `~/.pyroddier/config.json` guarda las rutas y el perfil seleccionado. Los perfiles viven en `~/.pyroddier/telescopes/`. El diámetro del secundario es información instrumental; no impone la máscara del método iterativo. El paso efectivo p es el tamaño físico multiplicado por el binning una sola vez. No introducir el paso ya combinado y volver a multiplicarlo.
+**Operación en Qt.** Abrir Configuración, elegir carpetas de imágenes y salida y guardar un perfil. Abrir la toma intra en su panel y la extra en el suyo. Centrar desplaza la vista, no los píxeles científicos. Ctrl + rueda cambia el zoom. Ctrl + Intro abre el test. Elegir expresamente «Fourier iterativo · Python», revisar apertura, focal, tamaño de píxel, binning y λ, y ejecutar. Para el caso de esta memoria usar 1500 mm, 12000 mm, 13,5 µm, 1×1 y 555 nm. La referencia de 555 nm es una convención de comparación, no una medición de la longitud efectiva del filtro R.
+
+En Qt, el archivo `~/.pyroddier/config.json` guarda las rutas y el perfil seleccionado. Los perfiles viven en `~/.pyroddier/telescopes/`. El diámetro del secundario es información instrumental; no impone la máscara del método iterativo. El paso efectivo p es el tamaño físico multiplicado por el binning una sola vez. No introducir el paso ya combinado y volver a multiplicarlo.
 
 ## 3. Del sensor a dos matrices registradas
 
@@ -118,7 +120,7 @@ El anillo final contiene 25 683 puntos. El centro local es (143,162451; 141,3782
 
 ![Resultados del caso T150](resultados/ejemplo.png)
 
-Figura 1. Ejecución local de la interfaz de desarrollo: OPD filtrado, portadora vertical de ocho franjas con J = 1, PSF WinRoddier y términos seleccionados. Ejemplo de desarrollo, no observación de validación ciega.
+Figura 1. Ejecución local de PyRoddier Desktop 2.0: OPD filtrado, portadora vertical de ocho franjas con J = 1, PSF WinRoddier y términos seleccionados. Ejemplo de desarrollo, no observación de validación ciega.
 
 ## 10. Contrato de salida y reproducción
 
@@ -189,12 +191,31 @@ En modo compatible el NPZ añade psf_wr y psf_ideal_wr en intensidad lineal sin 
 
 **Zernike.** Marcar un modo solicita una nueva suma de componentes y nuevos productos, sin repetir la inversión. El TXT de comparación debe proceder de la misma adquisición y opciones. Los filtros cambian el frente representado, no los coeficientes del ajuste original. En la tabla se distingue Δ en nm del error absoluto porcentual. La referencia nula no tiene porcentaje definido.
 
-**Exportación.** En esta edición la carpeta se crea con fecha, hora y microsegundos. Contiene resultados.json (autor del software, versión, perfil, motor, geometría, filtro y coeficientes en nm), wavefront.npz (waves, mask, wavelength_nm, interferogram y psf_db), front.png, interferogram.png, psf.png e ideal.png. Con descomposición se incluye zernike.csv; si se cargó un TXT se añaden los valores de WinRoddier, Δ, error absoluto y porcentaje. La convención de los ejes es la de la sección 8. Para recuperar la escala angular del NPZ usar diameter_px de resultados.json dividido por el tamaño del eje focal.
+**Exportación.** En esta edición la carpeta se crea con fecha, hora y microsegundos. Contiene resultados.json (autor del software, versión, perfil, motor, geometría, filtro y coeficientes en nm), wavefront.npz (waves, mask, wavelength_nm, interferogram y psf_db), front.png, interferogram.png, psf.png e ideal.png. Con descomposición se incluye zernike.csv; si se cargó un TXT se añaden los valores de WinRoddier, Δ, error absoluto y porcentaje. La convención de los ejes es la de la sección 8. Para recuperar la escala angular del NPZ usar diameter_px dividido por psf_fft de resultados.json, no por el ancho del recorte de WinRoddier.
 
 **Comprobaciones.** En la prueba local con 0027/0012, las cinco matrices y escala comunes al NPZ Qt y al de Tauri (waves, mask, wavelength_nm, interferogram, psf_db) coincidieron elemento a elemento. Con 0033/0017, el ejecutable Linux con motor empaquetado mostró 353,45 nm de RMS, 2201,47 nm de PV y 23 301 puntos. Estas mediciones no certifican otros sistemas.
 
 ![Ficha de autor y cita](resultados/Autor.png)
 
 **Alcance.** Qt sigue disponible para las otras ramas, la automatización con Wine y sus opciones de exportación. La nueva interfaz no es una conversión integral de todas las herramientas históricas. Mantener el número de versión y los ajustes al citar resultados. Consultar desktop/README.md para compilación y dependencias.
+
+## 15. Validación directa de la versión 2.0
+
+**Referencia y candidato.** Se ejecutó WinRoddier 3.0 bajo Wine y se comparó con el motor extraído del instalador Linux de PyRoddier 2.0.0. El candidato recibió exclusivamente las dos tomas y la configuración del instrumento. Se usaron extracción automática, fuente en el infinito, 555 nm y modos iniciales. Se exigieron las mismas coordenadas de la pupila con tolerancia de 10⁻¹⁰ radios, sin interpolar ni ajustar una escala.
+
+**Muestra.** Nueve parejas sintéticas nuevas cubren sensores de 128 × 128 a 512 × 512, uno rectangular, radios nominales de 29 a 145 px, obstrucción de 0 a 48 %, variaciones de iluminación, posición y ruido. Los cinco casos anteriores incluyen las dos parejas del T150, dos cruces de sus tomas y el ejemplo oficial. En este último se reescribieron las matrices sin cambiar sus valores porque las cabeceras originales no eran válidas.
+
+| Diferencia máxima | Nueve ensayos nuevos | Cinco casos previos |
+|---|---|---|
+| RMS del frente (nm) | 0,00001125 | 0,00061111 |
+| Pico a valle (nm) | 0,00010271 | 0,00553028 |
+| OPD puntual (nm) | 0,00030856 | 0,00819167 |
+| Coeficiente Z2–Z22 (nm) | 0,00006927 | 0,00417171 |
+| PSF / pico original | 6,435 × 10⁻⁷ | 1,631 × 10⁻⁵ |
+| Interferograma (0–1) | 1,203 × 10⁻⁶ | 4,048 × 10⁻⁵ |
+
+**Lectura.** Se contrastaron 307 414 puntos del frente y 308 coeficientes, con Z1 separado. En las imágenes de PSF a escala nativa difieren 50 de 475 756 píxeles, como máximo un nivel por canal de 255. La comparación visual es complementaria a la de intensidades lineales.
+
+**Límites.** Los cruces no son observaciones independientes. Los ensayos sintéticos prueban el procesamiento de imágenes, no la recuperación de una fase física conocida. Las cifras no se extrapolan a cualquier sensor o ajuste. El protocolo, los datos completos y los errores por modo se encuentran en docs/paridad-2.md y docs/resultados/v2 de la versión publicada.
 
 **Fuentes.** F. y C. Roddier, «Wave-front reconstruction from defocused images and the testing of ground-based optical telescopes», JOSA A 10, 2277–2287 (1993). V. N. Mahajan, «Zernike annular polynomials for imaging systems with annular pupils», JOSA 71, 75–85 (1981). R. J. Noll, «Zernike polynomials and atmospheric turbulence», JOSA 66, 207–211 (1976). Documentación del proyecto WinRoddier en AstroSurf. Para decisiones de implementación, huellas, versiones y límites consultar el [anexo de auditoría](motor.md).

@@ -8,6 +8,12 @@ import numpy as np
 from src.core.legacy_fft import _rows
 
 
+def supports_reference_psf(radius, center, components, aggregate):
+    """Both viewers require the WR basis and a grid no larger than 2048."""
+    return bool(aggregate and components == 23 and center is not None
+                and radius is not None and 1 <= radius and round(float(radius)) <= 246)
+
+
 def reference_rgb(intensity):
     """WR3 display only: linear min–max stretch and three staggered ramps."""
     span = np.ptp(intensity)

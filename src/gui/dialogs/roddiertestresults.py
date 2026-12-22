@@ -177,8 +177,8 @@ class RoddierTestResultsWindow(QDialog):
         self.wavefront = wavefront
         self.wavelength_nm = wavelength_nm
 
-        can_compare = bool(aggregate and len(zernike_coeffs) == 23 and center is not None
-                           and radius is not None and 1 <= radius <= 246)
+        from src.core.reference_optics import supports_reference_psf
+        can_compare = supports_reference_psf(radius, center, len(zernike_coeffs), aggregate)
         self.psf_reference.blockSignals(True)
         self.psf_reference.setVisible(can_compare)
         self.psf_reference.setChecked(can_compare)
@@ -393,6 +393,11 @@ class RoddierTestResultsWindow(QDialog):
             lo, hi = (-half+.5)*step, (half+.5)*step
             self._extent = (lo, hi, -hi, -lo)
             intensity = raw/normalization
+            # Keep linear samples for the palette: dB export clips faint pixels.
+            if ideal:
+                self._ideal_linear = intensity
+            else:
+                self._actual_linear = intensity
             return 10*np.log10(np.maximum(intensity, 1e-10)), intensity.max()
         factor = max(1, min(4, 2048//max(wavefront.shape)))
         intensity, _ = calculate_psf(wavefront, self.annular_mask, self.wavelength_nm,
@@ -416,7 +421,7 @@ class RoddierTestResultsWindow(QDialog):
         compatible = self.psf_reference.isChecked()
         if compatible:
             from src.core.reference_optics import reference_rgb
-            data = reference_rgb(10**(data/10))
+            data = reference_rgb(self._ideal_linear if ideal else self._actual_linear)
             label = "PSF ideal · lineal" if ideal else "PSF WinRoddier · +Z4 · lineal"
         else:
             label = "PSF ideal · dB" if ideal else "PSF activa · dB respecto al ideal"

@@ -1,6 +1,6 @@
 # Qué frente usa WinRoddier 3.0 para formar cada imagen
 
-Adrián Hernández Padrón · PyRoddier 1.1.1
+Adrián Hernández Padrón · Estudio inicial con PyRoddier 1.1.1 y [validación ampliada de la 2.0.0](paridad-2.md)
 
 La PSF y el interferograma no parten de la misma fase. Se ejecutó el programa original bajo Wine y se leyeron sus matrices **antes de aplicar una paleta o convertirlas en imágenes**. Se cotejó además el OPD exportado en cada ejecución con el del estudio de reconstrucción, byte a byte. El ejecutable de terceros no se incluye aquí.
 

@@ -54,6 +54,8 @@ def load_fits_image(path, *, native=False):
         data = hdul[0].data
         if data is None or data.ndim != 2:
             raise ValueError("Se necesita una imagen FITS bidimensional")
+        if not data.size or not np.isfinite(data).all():
+            raise ValueError("El FITS está vacío o contiene muestras no finitas")
         return data.copy() if native else data.astype(np.float64)
 
 
