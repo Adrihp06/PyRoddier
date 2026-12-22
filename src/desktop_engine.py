@@ -17,7 +17,7 @@ from src.core.extraction import extraction_level, chord_geometry
 from src.core.interferometry import calculate_interferogram
 from src.core.iterative import reconstruct_iterative
 from src.core.psf import calculate_psf
-from src.core.reference_optics import reference_psf
+from src.core.reference_optics import reference_psf, reference_rgb
 from src.core.winroddier import load_reference, read_coefficients
 
 
@@ -157,7 +157,7 @@ class Session:
         def focus(field):
             db = 10*np.log10(np.maximum(field, 1e-10))
             if compatible:
-                crop = db
+                return db, Image.fromarray(reference_rgb(field))
             else:
                 h, w = field.shape
                 ry, rx = max(1, round(16*h/diameter)), max(1, round(16*w/diameter))
@@ -178,7 +178,7 @@ class Session:
                        samples=len(samples), obstruction=q.get('obstruction'),
                        active=active, names=list(q['mode_names']), coeff_nm=(c[:-1]*wl).tolist(),
                        rms=float(samples.std()), pv=hi-lo, lo=lo, hi=hi, peak=float(psf.max()),
-                       wr_psf=compatible, psf_fft=n, psf_z4_extra_nm=float(c[3]*wl) if compatible else 0.,
+                       wr_psf=compatible, psf_fft=n, psf_display='linear_minmax' if compatible else 'db_ideal', psf_z4_extra_nm=float(c[3]*wl) if compatible else 0.,
                        fringes=fringes, intensity=intensity, horizontal=horizontal)
         self.last = metrics, images, dict(waves=wave, mask=mask, wavelength_nm=wl,
                                         interferogram=inter, psf_db=db, **extra)

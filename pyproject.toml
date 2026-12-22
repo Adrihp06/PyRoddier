@@ -1,6 +1,6 @@
 [project]
 name = "pyroddier"
-version = "1.1.0"
+version = "1.1.1"
 description = "Aplicación GUI para análisis de aberraciones ópticas mediante el Test de Roddier"
 authors = [
     {name = "Adrián Hernández Padrón", email = "adrihp06@gmail.com"}

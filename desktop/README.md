@@ -1,10 +1,10 @@
-# PyRoddier Desktop 1.1.0
+# PyRoddier Desktop 1.1.1
 
-Adrián Hernández Padrón · MIT · [Descargas](https://github.com/Adrihp06/PyRoddier/releases/tag/v1.1.0)
+Adrián Hernández Padrón · MIT · [Descargas](https://github.com/Adrihp06/PyRoddier/releases/tag/v1.1.1)
 
 Usa el instalador de tu sistema si aparece entre los archivos publicados, no el ZIP automático «Source code». Verifica su SHA-256 frente a `SHA256SUMS.txt`. Los instaladores no cuentan con firma comercial ni notarización de Apple.
 
-- **Linux x86-64**: Debian 13 o Ubuntu 24.04 con GTK 3 y WebKitGTK 4.1. Desde la carpeta descargada: `sudo apt install ./PyRoddier_1.1.0_amd64.deb`. Abre PyRoddier desde el menú o ejecuta `pyroddier`. Para desinstalar: `sudo apt remove py-roddier`.
+- **Linux x86-64**: Debian 13 o Ubuntu 24.04 con GTK 3 y WebKitGTK 4.1. Desde la carpeta descargada: `sudo apt install ./PyRoddier_1.1.1_amd64.deb`. Abre PyRoddier desde el menú o ejecuta `pyroddier`. Para desinstalar: `sudo apt remove py-roddier`.
 - **Windows x64**: el instalador NSIS usa WebView2. Abre el `.exe` y después PyRoddier desde Inicio.
 - **macOS Apple Silicon**: en el `.dmg`, arrastra PyRoddier a Aplicaciones. La política de seguridad del equipo puede impedir abrir una aplicación sin notarizar.
 

@@ -413,8 +413,14 @@ class RoddierTestResultsWindow(QDialog):
         if ideal and self._ideal_db is None:
             self._ideal_db, _ = self._focal_plane(np.zeros_like(self._selected), ideal=True)
         data = self._ideal_db if ideal else self._actual_db
-        label = "PSF WinRoddier · +Z4 · dB" if self.psf_reference.isChecked() else "PSF activa · dB respecto al ideal"
-        self.psf_heading.set_text("PSF ideal · dB" if ideal else label)
+        compatible = self.psf_reference.isChecked()
+        if compatible:
+            from src.core.reference_optics import reference_rgb
+            data = reference_rgb(10**(data/10))
+            label = "PSF ideal · lineal" if ideal else "PSF WinRoddier · +Z4 · lineal"
+        else:
+            label = "PSF ideal · dB" if ideal else "PSF activa · dB respecto al ideal"
+        self.psf_heading.set_text(label)
         self.psf_peak.setText("Pico ideal · 100 %" if ideal else
                               f"Pico / ideal · {self.peak_ratio:.2%}")
         if self._psf_im is None:
@@ -428,6 +434,7 @@ class RoddierTestResultsWindow(QDialog):
         else:
             self._psf_im.set_data(data)
             self._psf_im.set_extent(self._extent)
+        self._psf_cbar.ax.set_visible(not compatible)
         self.psf_canvas.draw_idle()
 
     def _on_psf_scroll(self, event):

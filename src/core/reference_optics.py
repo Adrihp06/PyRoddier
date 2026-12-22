@@ -8,6 +8,16 @@ import numpy as np
 from src.core.legacy_fft import _rows
 
 
+def reference_rgb(intensity):
+    """WR3 display only: linear min–max stretch and three staggered ramps."""
+    span = np.ptp(intensity)
+    if span == 0:
+        return np.zeros((*intensity.shape, 3), dtype=np.uint8)
+    level = (intensity-intensity.min())/span
+    rgb = 510*level[..., None]-[0., 127.5, 255.]
+    return np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
+
+
 def reference_psf(waves, mask, center, radius, defocus):
     """Return the raw WR intensity crop, flat-pupil peak and FFT dimension.
 

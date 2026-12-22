@@ -1,6 +1,6 @@
 # Qué frente usa WinRoddier 3.0 para formar cada imagen
 
-Adrián Hernández Padrón · PyRoddier 1.1.0
+Adrián Hernández Padrón · PyRoddier 1.1.1
 
 La PSF y el interferograma no parten de la misma fase. Se ejecutó el programa original bajo Wine y se leyeron sus matrices **antes de aplicar una paleta o convertirlas en imágenes**. Se cotejó además el OPD exportado en cada ejecución con el del estudio de reconstrucción, byte a byte. El ejecutable de terceros no se incluye aquí.
 
@@ -13,7 +13,13 @@ Sea W el OPD seleccionado en ondas; u la coordenada horizontal en píxeles desde
 1. Aplicar la selección de modos y el residuo. Para la **PSF WinRoddier** añadir a W el Z4 ajustado, a4 Z4. En 0033/0017, a4 = 36,16637668 nm / 555 nm. Se comprobó también con Z4 ya activo: vuelve a sumarse. Es una convención observada, no una recomendación de reenfoque. No cambia el OPD exportado.
 2. En los cinco ensayos se coloca el centro redondeado en (127,127), contando desde cero, y se rellena con ceros una malla de 1024 × 1024. En la pupila se usa exp(2πi(W + a4 Z4)). Para la ideal se sustituye por uno. Se conserva la orientación de filas del sensor.
 3. FFT directa en filas y columnas con el redondeo de `legacy_fft.py`. Intensidad bruta = (real² + imaginaria²)/1024⁴. Para h = redondeo(radio), conservar frecuencias −h+1 a h en ambos ejes. El lado mide 204, 200, 200, 198 y 142 píxeles respectivamente. Fuera de estos tamaños, la elección de malla de `reference_optics.py` es una generalización, no una equivalencia probada. Un OPD sin tabla modal no permite recuperar el Z4 ajustado; se ofrece solo la PSF del frente activo.
-4. El cociente pico/ideal divide ambos máximos muestreados, no las sumas del recorte. Para pantalla se emplea 10 log10(I/Iideal,máx), entre −50 y 0 dB. La paleta es de PyRoddier. No se afirma identidad de colores ni de interpolación gráfica. El NPZ de Desktop conserva las dos matrices originales de cálculo en escala lineal (`psf_wr`, `psf_ideal_wr`).
+4. El cociente pico/ideal divide ambos máximos muestreados, no las sumas del recorte. La vista compatible usa contraste lineal, no dB. Para t = (I − mínimo)/(máximo − mínimo) del recorte, RGB = redondear(510t − (0; 127,5; 255)), acotado a [0,255]. El contraste no participa en el cálculo del pico. La vista del frente sin Z4 adicional sí emplea 10 log10(I/Iideal,máx) de −50 a 0 dB. El NPZ de Desktop conserva las dos matrices originales de cálculo en escala lineal (`psf_wr`, `psf_ideal_wr`).
+
+## Comprobación de pantalla
+
+![Capturas de WinRoddier y reconstrucción desde los FITS](resultados/Comparacion-PSF.png)
+
+Comparación RGB antes de ampliar, sin marco ni títulos. Con las matrices de WinRoddier se reproducen los 180 984 píxeles de las cinco capturas de la PSF aberrada. Desde los FITS se obtienen 0 píxeles distintos en ambas parejas temporales y en el ejemplo, y 9 y 40 en los cruces, respectivamente, como máximo un nivel por canal. Las dos parejas temporales se contrastaron también con el PNG del motor empaquetado. Las cifras no se refieren al escalado del monitor ni prueban igualdad de las matrices en coma flotante.
 
 ## Resultados desde los FITS
 

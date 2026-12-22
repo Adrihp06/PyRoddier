@@ -106,7 +106,7 @@ function About() {
           <h3>Referencia para publicaciones</h3>
           <p>
             Hernández Padrón, A. PyRoddier: análisis del frente de onda mediante
-            el test de Roddier. Software, v1.1.0, edición de desarrollo.
+            el test de Roddier. Software, v1.1.1.
           </p>
           <code>github.com/Adrihp06/PyRoddier</code>
           <p>© {author} · Licencia MIT</p>
@@ -556,8 +556,10 @@ function App() {
                         }
                         src={ideal ? r.ideal : r.psf}
                         caption={
-                          r.wr_psf && !ideal
-                            ? `−50 a 0 dB · Z4 adicional: ${fmt(r.psf_z4_extra_nm)} nm`
+                          r.wr_psf
+                            ? ideal
+                              ? "Lineal · mínimo a máximo"
+                              : `Lineal · Z4 adicional: ${fmt(r.psf_z4_extra_nm)} nm`
                             : "−50 a 0 dB · respecto al ideal"
                         }
                       />

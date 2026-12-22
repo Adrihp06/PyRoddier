@@ -8,9 +8,9 @@
 
 **Autor: Adrián Hernández Padrón** · [Cita académica](CITATION.cff) · [Memoria técnica](docs/memoria.md) · [Resultados numéricos](docs/resultados)
 
-### PyRoddier Desktop 1.1.0
+### PyRoddier Desktop 1.1.1
 
-[Descargar la versión 1.1.0](https://github.com/Adrihp06/PyRoddier/releases/tag/v1.1.0) · [Instalar y compilar](desktop/README.md) · [Verificación de PSF e interferograma](docs/optica.md)
+[Descargar la versión 1.1.1](https://github.com/Adrihp06/PyRoddier/releases/tag/v1.1.1) · [Instalar y compilar](desktop/README.md) · [Verificación de PSF e interferograma](docs/optica.md)
 
 La interfaz Tauri + React abre FITS y OPD, reconstruye el frente de onda y compara los 22 coeficientes con un TXT de WinRoddier. No requiere Wine. El motor local de Fourier iterativo es independiente. La opción **PSF WinRoddier (+Z4)** reproduce la convención del programa original. Desmárcala para simular solo el frente activo. El color de pantalla no sustituye a los valores en el NPZ.
 

@@ -4,9 +4,16 @@ import json
 import numpy as np
 import pytest
 
-from src.core.reference_optics import reference_psf
+from src.core.reference_optics import reference_psf, reference_rgb
 from src.core.interferometry import calculate_interferogram
 from src.desktop_engine import Session
+
+
+def test_reference_screen_uses_linear_crop_range():
+    raw = np.array([[10., 11., 12., 13., 14.]])
+    np.testing.assert_array_equal(reference_rgb(raw), [[[0,0,0], [128,0,0],
+                                   [255,128,0], [255,255,128], [255,255,255]]])
+    assert not reference_rgb(raw*0).any()
 
 
 def test_reference_carrier_sign_and_defocus():

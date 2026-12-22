@@ -2,7 +2,7 @@
 
 **Autor: Adrián Hernández Padrón.** Origen académico: TFM de Astrofísica, Universidad de Granada, en colaboración con el Instituto de Astrofísica de Andalucía (IAA-CSIC). Código abierto bajo licencia MIT.
 
-Versión 1.1.0 · De dos imágenes desenfocadas a una diferencia de camino óptico. Instrumento de trabajo: T150. Referencia de compatibilidad: WinRoddier 3.0. El capítulo de ejemplo usa la implementación Python, sin ejecutar el programa de referencia.
+Versión 1.1.1 · De dos imágenes desenfocadas a una diferencia de camino óptico. Instrumento de trabajo: T150. Referencia de compatibilidad: WinRoddier 3.0. El capítulo de ejemplo usa la implementación Python, sin ejecutar el programa de referencia.
 
 ## 1. Objeto y guía de lectura
 
@@ -94,7 +94,7 @@ Normalizar x′ = (x−cx)/r e y′ = (cy−y)/r. El eje y′ es óptico, positi
 
 ## 8. PSF e interferograma: modelos y controles
 
-**PSF WinRoddier (+Z4).** Con 22 términos ajustados y residuo, la vista inicial en los casos estudiados forma Wf = W + a4 Z4. El término a4 está en ondas. Se añade incluso si Z4 ya figura en W. No se altera W en el mapa, el RMS ni el interferograma. La matriz compleja de 1024 × 1024 usa precisión mixta. El recorte de intensidad |FFT|²/1024⁴ mide 2 redondeo(r) por lado; el cero está en el índice redondeo(r)−1 de cada eje desde cero. Para la PSF ideal se anula toda la fase. En la pantalla ambas se dividen por el pico ideal. En cinco casos, al partir del OPD original y su ajuste, el máximo error puntual relativo al pico de la PSF fue inferior a 2 × 10⁻¹⁶. Partiendo de los FITS fue inferior a 1,64 × 10⁻⁵. Véanse optica.md y resultados/Optica.csv.
+**PSF WinRoddier (+Z4).** Con 22 términos ajustados y residuo, la vista inicial en los casos estudiados forma Wf = W + a4 Z4. El término a4 está en ondas. Se añade incluso si Z4 ya figura en W. No se altera W en el mapa, el RMS ni el interferograma. La matriz compleja de 1024 × 1024 usa precisión mixta. El recorte de intensidad |FFT|²/1024⁴ mide 2 redondeo(r) por lado; el cero está en el índice redondeo(r)−1 de cada eje desde cero. Para la PSF ideal se anula toda la fase. El cociente numérico usa el pico ideal. La vista compatible aplica a cada recorte el contraste lineal t = (I − mínimo)/(máximo − mínimo) y las rampas RGB = redondear(510t − (0; 127,5; 255)), limitadas a [0,255]. La escala de colores no mide pérdida de pico. Comparando los PNG generados desde FITS con capturas nativas de la PSF original, los 81 616 píxeles de las dos parejas temporales coinciden. En los cruces difieren 9 y 40 píxeles por un nivel de color. En cinco casos, al partir del OPD original y su ajuste, el máximo error puntual relativo al pico de la PSF fue inferior a 2 × 10⁻¹⁶. Partiendo de los FITS fue inferior a 1,64 × 10⁻⁵. Véanse optica.md y resultados/Optica.csv.
 
 **PSF del frente activo, sin Z4 adicional.** Se simula difracción escalar de Fraunhofer monocromática con amplitud uniforme en M. El campo complejo es P = M exp(2πiW). En el visor se usa I = |FFT(P)|²/(suma M)², con frecuencia cero centrada. No se vuelve a dividir W por λ. La referencia es la misma máscara con fase nula, no un disco sin obstrucción. La API de bajo nivel también permite normalizar por el pico propio; esa opción no sirve para comparar pérdidas de pico.
 
