@@ -1,0 +1,49 @@
+name: Windows installed UI
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Desktop installers run ID for a release tag
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  windows-ui:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Require this repository's release build
+        uses: actions/github-script@v7
+        env:
+          BUILD: ${{ inputs.run }}
+        with:
+          script: |
+            const {data: run} = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: Number(process.env.BUILD) });
+            if (run.path !== '.github/workflows/release.yml' || run.event !== 'push' || !/^v\d+\.\d+\.\d+$/.test(run.head_branch)) throw Error('Not a release build');
+            core.info(`${run.head_branch} ${run.head_sha}`);
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run }}
+          name: PyRoddier-nsis
+          path: installer
+      - name: Install and operate PyRoddier
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer/*.exe | Select-Object -First 1
+          Get-FileHash $installer.FullName | Format-List
+          $dir = "$env:RUNNER_TEMP\PyRoddier"
+          $p = Start-Process $installer.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Installation failed' }
+          uv run --no-project --python 3.12 --with playwright==1.55.0 --with pywinauto==0.6.9 python desktop/check_windows_ui.py "$dir\pyroddier.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-UI
+          path: |
+            results.png
+            returned.png
